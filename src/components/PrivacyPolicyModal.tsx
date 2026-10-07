@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import {SafeAreaView} from 'react-native-safe-area-context';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 
 type Props = {
   visible: boolean;
@@ -17,6 +17,8 @@ type Props = {
 };
 
 const PrivacyPolicyModal = ({visible, onClose, companyName = '룰루랄라 컴퍼니', contactEmail = 'thewoowon@gmail.com'}: Props) => {
+  // Modal 안의 SafeAreaView는 인셋을 0으로 잴 수 있어 바깥 Provider 값을 쓴다
+  const insets = useSafeAreaInsets();
   return (
     <Modal
       animationType="slide"
@@ -24,7 +26,16 @@ const PrivacyPolicyModal = ({visible, onClose, companyName = '룰루랄라 컴�
       visible={visible}
       supportedOrientations={['portrait', 'landscape']}
       onRequestClose={onClose}>
-      <SafeAreaView style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          },
+        ]}>
         <View style={styles.header}>
           <Text style={styles.headerText}>개인정보 처리방침</Text>
           <Pressable onPress={onClose} style={styles.closeButton}>
@@ -111,7 +122,7 @@ const PrivacyPolicyModal = ({visible, onClose, companyName = '룰루랄라 컴�
             내 공지를 통해 알려드립니다.
           </Text>
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 };

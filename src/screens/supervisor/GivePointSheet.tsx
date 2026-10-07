@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import {SafeAreaView} from 'react-native-safe-area-context';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {primitives as p, fontFamily as f} from '../../theme';
 import {NewXIcon, RightChevronIcon} from '../../components/Icons';
 import {useGivePoint} from './useGivePoint';
@@ -46,6 +46,10 @@ const GivePointSheet = ({
   onClose?: () => void;
 }) => {
   const g = useGivePoint(phoneNumber, updateLogs, {manual});
+  // Modal 안의 SafeAreaView는 슬라이드 중인 모달 창에서 인셋을 재다 0을 받아
+  // 닫기 버튼이 노치/상태바 밑으로 들어가는 일이 있다(라테라스 제보).
+  // 바깥 Provider가 이미 잰 창 인셋을 받아 직접 패딩으로 넣는다.
+  const insets = useSafeAreaInsets();
   const [detailVisible, setDetailVisible] = useState(false);
 
   // 새 고객이 열릴 때마다 상세 시트는 닫아둔다
@@ -79,7 +83,16 @@ const GivePointSheet = ({
       presentationStyle="fullScreen"
       supportedOrientations={['portrait', 'landscape']}
       onRequestClose={handleClose}>
-      <SafeAreaView style={s.root}>
+      <View
+        style={[
+          s.root,
+          {
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          },
+        ]}>
         <View style={s.header}>
           <Pressable onPress={handleClose} hitSlop={10}>
             <NewXIcon width={22} height={22} />
@@ -116,7 +129,7 @@ const GivePointSheet = ({
                 onPress={onConfirm}
               />
         </View>
-      </SafeAreaView>
+      </View>
 
       <Modal
         visible={detailVisible}
@@ -125,7 +138,9 @@ const GivePointSheet = ({
         supportedOrientations={['portrait', 'landscape']}
         onRequestClose={() => setDetailVisible(false)}>
         <Pressable style={s.backdrop} onPress={() => setDetailVisible(false)}>
-          <Pressable style={s.detailSheet} onPress={e => e.stopPropagation()}>
+          <Pressable
+            style={[s.detailSheet, {paddingBottom: insets.bottom}]}
+            onPress={e => e.stopPropagation()}>
             <View style={s.detailHeader}>
               <Text style={s.detailTitle}>고객정보 상세</Text>
               <Pressable onPress={() => setDetailVisible(false)} hitSlop={10}>
