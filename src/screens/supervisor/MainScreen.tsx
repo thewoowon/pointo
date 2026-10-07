@@ -1,5 +1,6 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AppState,
   Modal,
   Pressable,
   ScrollView,
@@ -19,7 +20,13 @@ import {
 } from '../../hooks';
 import type {Theme} from '../../theme';
 import {AnalyticsEvent} from '../../analytics/events';
-import {doc, getFirestore, onSnapshot} from '@react-native-firebase/firestore';
+import {
+  doc,
+  getFirestore,
+  onSnapshot,
+  serverTimestamp,
+  updateDoc,
+} from '@react-native-firebase/firestore';
 import {useFocusEffect} from '@react-navigation/native';
 import {
   DownTriangleIcon,
@@ -77,6 +84,8 @@ const MainScreen = ({navigation}: any) => {
   // 수동이 열려 있는 동안엔 세션이 화면을 빼앗지 않고, 수동을 닫을 때 세션 상태가 재평가된다.
   const [sessionPhone, setSessionPhone] = useState('');
   const [sessionActive, setSessionActive] = useState(false);
+  /** 이 화면이 "봤다"고 표시한 손님 번호 — 같은 요청에 두 번 쓰지 않도록 */
+  const seenPhoneRef = useRef<string | null>(null);
   const [manualPhone, setManualPhone] = useState<string | null>(null);
   const [date, setDate] = useState(dayjs());
   const [logs, setLogs] = useState<Log[]>([]);
@@ -279,7 +288,23 @@ const MainScreen = ({navigation}: any) => {
           // 화면을 누가 차지할지는 givePhone/giveVisible이 판단하므로,
           // 수동 작업 중엔 가려져 있다가 닫는 순간 대기 중인 고객으로 이어진다.
           setSessionPhone(data.phone);
-          setSessionActive(data.phone !== '' && data.mode === 'onboarding');
+          const active = data.phone !== '' && data.mode === 'onboarding';
+          setSessionActive(active);
+
+          // 관리자 화면이 켜져 있으면 적립 시트가 바로 뜨니 폰 푸시는 필요 없다.
+          // 서버(onGiveRequested)가 몇 초 기다렸다 이 표시를 보고 발송을 생략한다.
+          // 백그라운드에선 표시하지 않는다 — 그때야말로 푸시가 가야 한다.
+          if (!active) {
+            seenPhoneRef.current = null;
+          } else if (
+            seenPhoneRef.current !== data.phone &&
+            AppState.currentState === 'active'
+          ) {
+            seenPhoneRef.current = data.phone;
+            updateDoc(sessionRef, {admin_seen_at: serverTimestamp()}).catch(
+              () => {},
+            );
+          }
         }
       });
 

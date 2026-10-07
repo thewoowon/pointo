@@ -108,6 +108,16 @@ service cloud.firestore {
         && (request.auth.uid == uid || ownsProviderId(uid));
       allow delete: if false;   // 탈퇴는 soft delete만 — 실삭제는 서버 스케줄러
       allow list: if false;
+
+      // 푸시 토큰 — 문서 id가 FCM 토큰. 본인 기기만 등록·해제한다.
+      // 발송(조회)은 서버만 하므로 읽기는 막는다.
+      match /pushTokens/{token} {
+        allow create, update: if isOwner() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['platform', 'appVersion', 'updatedAt'])
+          && request.resource.data.platform in ['ios', 'android'];
+        allow delete: if isOwner() && request.auth.uid == uid;
+        allow read: if false;
+      }
     }
 
     // ─── stores — 매장 ────────────────────────────────────────────────

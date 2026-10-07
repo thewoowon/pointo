@@ -30,6 +30,9 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   pointUnit: '원',
   sessionTimeoutSeconds: 60,
   idleTimeoutMs: 300000,
+  // 키가 없는 기존 매장도 켜진 상태로 본다. 알림 권한을 허용한 점주 폰에만 가고,
+  // 관리자 화면을 보고 있으면 서버가 생략하므로 기본으로 켜도 시끄럽지 않다.
+  giveRequestPush: true,
   welcomeLines: ['오늘도 방문해주셔서', '감사합니다!', '스탬프를 적립해보세요.'],
   guideLines: ['스탬프 조회 또는 가입을 위해', '전화번호를 입력해주세요.'],
   companyName: '룰루랄라 컴퍼니',

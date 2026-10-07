@@ -3419,6 +3419,19 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@react-native-firebase/messaging@npm:21.13.0":
+  version: 21.13.0
+  resolution: "@react-native-firebase/messaging@npm:21.13.0"
+  peerDependencies:
+    "@react-native-firebase/app": 21.13.0
+    expo: ">=47.0.0"
+  peerDependenciesMeta:
+    expo:
+      optional: true
+  checksum: f0f00dd1710ab8f2e696d2da385e6688b17f9386abf8a07dced577f7d4de70b0506227439f7ae18110a1e2ac10dc0b3339894e2e352141541ad0ca20011b196d
+  languageName: node
+  linkType: hard
+
 "@react-native/assets-registry@npm:0.82.1":
   version: 0.82.1
   resolution: "@react-native/assets-registry@npm:0.82.1"
@@ -8894,6 +8907,7 @@ __metadata:
     "@react-native-firebase/app-check": 21.13.0
     "@react-native-firebase/auth": 21.13.0
     "@react-native-firebase/firestore": 21.13.0
+    "@react-native-firebase/messaging": 21.13.0
     "@react-native/babel-preset": 0.82.1
     "@react-native/eslint-config": 0.82.1
     "@react-native/metro-config": 0.82.1

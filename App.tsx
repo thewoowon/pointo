@@ -11,6 +11,7 @@ import RootNavigator from './src/navigation/RootNavigator';
 import MyCustomToast from './src/components/MyCustomToast';
 import {GestureHandlerRootView} from 'react-native-gesture-handler';
 import {configureGoogle} from './src/services/auth';
+import {usePushNotifications} from './src/hooks';
 
 // Custom ToastConfig
 const toastConfig: ToastConfig = {
@@ -25,6 +26,7 @@ function App(): React.JSX.Element {
   useEffect(() => {
     configureGoogle().catch(() => {});
   }, []);
+  usePushNotifications();
 
   return (
     <GestureHandlerRootView style={{flex: 1}}>

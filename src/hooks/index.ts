@@ -3,6 +3,7 @@ export {default as useFirestore} from './useFirestore';
 export {default as useAnalytics} from './useAnalytics';
 export {default as useStoreConfig} from './useStoreConfig';
 export {default as useStoreLifecycle} from './useStoreLifecycle';
+export {default as usePushNotifications} from './usePushNotifications';
 export {default as useOwnerStores} from './useOwnerStores';
 export type {OwnerStore, DeletedOwnerStore, OwnerStores} from './useOwnerStores';
 export type {StoreLifecycle} from './useStoreLifecycle';

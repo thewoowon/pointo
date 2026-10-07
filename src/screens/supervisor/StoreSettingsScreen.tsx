@@ -83,6 +83,9 @@ const StoreSettingsScreen = ({navigation}: any) => {
   const [sessionTimeout, setSessionTimeout] = useState(
     String(storeConfig.sessionTimeoutSeconds),
   );
+  const [giveRequestPush, setGiveRequestPush] = useState(
+    storeConfig.giveRequestPush,
+  );
   const [idleTimeout, setIdleTimeout] = useState(
     String(storeConfig.idleTimeoutMs / 1000),
   );
@@ -118,6 +121,7 @@ const StoreSettingsScreen = ({navigation}: any) => {
     setStampsPerCoupon(String(storeConfig.stampsPerCoupon));
     setSessionTimeout(String(storeConfig.sessionTimeoutSeconds));
     setIdleTimeout(String(storeConfig.idleTimeoutMs / 1000));
+    setGiveRequestPush(storeConfig.giveRequestPush);
     setCouponExpiryDays(String(storeConfig.couponExpiryDays ?? 180));
     setCompanyName(storeConfig.companyName);
     setContactEmail(storeConfig.contactEmail);
@@ -281,6 +285,7 @@ const StoreSettingsScreen = ({navigation}: any) => {
       couponExpiryDays: ced,
       sessionTimeoutSeconds: st,
       idleTimeoutMs: it * 1000,
+      giveRequestPush,
       companyName,
       contactEmail,
       guideLines: [guideLine0, guideLine1].filter(l => l.length > 0),
@@ -585,6 +590,40 @@ const StoreSettingsScreen = ({navigation}: any) => {
               keyboardType="numeric"
               placeholder="30"
             />
+          </Section>
+
+          <Section title="알림">
+            <View style={styles.field}>
+              <View style={styles.segmentContainer}>
+                <Pressable
+                  onPress={() => setGiveRequestPush(true)}
+                  style={[
+                    styles.segmentButton,
+                    giveRequestPush && styles.segmentActive,
+                  ]}>
+                  <Text style={[
+                    styles.segmentText,
+                    giveRequestPush && styles.segmentTextActive,
+                  ]}>받기</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setGiveRequestPush(false)}
+                  style={[
+                    styles.segmentButton,
+                    !giveRequestPush && styles.segmentActive,
+                  ]}>
+                  <Text style={[
+                    styles.segmentText,
+                    !giveRequestPush && styles.segmentTextActive,
+                  ]}>받지 않기</Text>
+                </Pressable>
+              </View>
+              <Text style={styles.segmentHint}>
+                {giveRequestPush
+                  ? '손님이 적립을 요청하면 폰으로 알려드려요. 관리자 화면을 보고 있을 땐 보내지 않아요.'
+                  : '적립 요청 알림을 보내지 않아요.'}
+              </Text>
+            </View>
           </Section>
 
           <Section title="안내 메시지">

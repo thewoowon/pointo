@@ -112,6 +112,8 @@ interface StoreConfig {
   levelTiers: LevelTier[];
   sessionTimeoutSeconds: number;
   idleTimeoutMs: number;
+  /** 손님이 적립을 요청하면 점주 폰으로 푸시 (functions: onGiveRequested) */
+  giveRequestPush: boolean;
   // 브랜딩
   welcomeLines: string[];
   guideLines: string[];

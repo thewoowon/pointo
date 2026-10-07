@@ -1,10 +1,15 @@
-import {onDocumentCreated, onDocumentDeleted} from "firebase-functions/v2/firestore";
+import {
+  onDocumentCreated,
+  onDocumentDeleted,
+  onDocumentWritten,
+} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {onRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions";
 import {initializeApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
 import {getFirestore, FieldValue} from "firebase-admin/firestore";
+import {getMessaging} from "firebase-admin/messaging";
 import * as nodemailer from "nodemailer";
 import appleSignin from "apple-signin-auth";
 import {defineString, defineSecret} from "firebase-functions/params";
@@ -466,7 +471,7 @@ export const registerAppleToken = onRequest(
  * 매일 실행. 탈퇴 유예(30일)가 지난 점주 계정을 실삭제한다.
  *   1) Apple refresh token revoke
  *   2) 소유 매장의 ownerId 해제 (매장·고객 데이터는 보존 — 재클레임 가능)
- *   3) owners/{uid}, ownerTokens/{uid} 문서 삭제
+ *   3) owners/{uid}(하위 pushTokens 포함), ownerTokens/{uid} 문서 삭제
  */
 export const purgeDeletedOwners = onSchedule(
   {
@@ -523,8 +528,8 @@ export const purgeDeletedOwners = onSchedule(
           }
         }
 
-        // 3) 계정/토큰 문서 삭제
-        await docSnap.ref.delete();
+        // 3) 계정/토큰 문서 삭제 — 하위 pushTokens까지 함께 지운다
+        await db.recursiveDelete(docSnap.ref);
         if (tok.exists) await tokRef.delete();
 
         logger.info(
@@ -629,5 +634,105 @@ export const purgeDeletedStores = onSchedule(
         logger.error(`purge failed for store ${code}:`, e);
       }
     }
+  },
+);
+
+// ─── 적립 요청 푸시 ───────────────────────────────────────────────────────
+
+/** 이 코드로 실패한 토큰은 다시 살아나지 않으므로 지운다 */
+const DEAD_TOKEN_CODES = new Set([
+  "messaging/registration-token-not-registered",
+  "messaging/invalid-registration-token",
+]);
+
+/**
+ * 점주의 모든 기기로 푸시를 보낸다. 죽은 토큰은 그 자리에서 정리한다.
+ * 토큰은 앱이 owners/{uid}/pushTokens/{token}에 기기 단위로 등록한다.
+ */
+async function sendToOwner(
+  uid: string,
+  notification: {title: string; body: string},
+  data: Record<string, string>,
+): Promise<void> {
+  const db = getFirestore();
+  const tokens = await db.collection(`owners/${uid}/pushTokens`).get();
+  if (tokens.empty) return;
+
+  const res = await getMessaging().sendEachForMulticast({
+    tokens: tokens.docs.map((d) => d.id),
+    notification,
+    data,
+    apns: {payload: {aps: {sound: "default"}}},
+    // 손님이 카운터 앞에서 기다리는 중이라 지연되면 의미가 없다
+    android: {priority: "high"},
+  });
+
+  await Promise.all(
+    res.responses.map(async (r, i) => {
+      if (r.success) return;
+      if (DEAD_TOKEN_CODES.has(r.error?.code ?? "")) {
+        await tokens.docs[i].ref.delete();
+      } else {
+        logger.warn(`push to ${uid} failed: ${r.error?.code}`);
+      }
+    }),
+  );
+}
+
+/** 관리자 화면의 "봤다" 표시를 기다리는 시간 */
+const SEEN_GRACE_MS = 5000;
+
+/**
+ * 손님이 적립을 요청하면(키오스크·손님 폰 웹에서 번호 입력) 점주 폰으로 알린다.
+ *
+ * 카운터 태블릿은 고객 모드로 두고 점주는 폰만 들고 있는 매장이 대상이다.
+ * 관리자 화면을 보고 있지 않으면 세션 문서가 바뀐 걸 알 방법이 없어서, 손님은
+ * 번호를 넣고 기다리는데 아무도 모르는 상황이 생긴다.
+ *
+ * 요청이 들어오는 길은 여러 곳(키오스크 입력, 약관 동의 후, 웹 QR)이지만 모두
+ * 세션을 {phone, mode: 'onboarding'}으로 바꾸므로 그 전이 하나만 본다.
+ * 어느 기기든 그 매장 관리자 화면이 켜져 있으면 적립 시트가 이미 뜨므로 보내지
+ * 않는다 — 안 그러면 관리자 태블릿을 쓰는 매장은 손님마다 점주 폰이 울린다.
+ */
+export const onGiveRequested = onDocumentWritten(
+  {document: "sessions/{sessionId}", region: REGION},
+  async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (!after || after.mode !== "onboarding" || !after.phone) return;
+    // 같은 손님 세션 안의 다른 변경(last_used 등)에는 다시 울리지 않는다
+    if (before?.mode === "onboarding" && before?.phone === after.phone) return;
+
+    const sessionId = event.params.sessionId;
+    if (!sessionId.startsWith("session_")) return;
+    const storeCode = sessionId.slice("session_".length);
+
+    const db = getFirestore();
+    const store = (await db.doc(`stores/${storeCode}`).get()).data();
+    if (!store?.ownerId || store.lifecycle === "pending_deletion") return;
+    if (store.config?.giveRequestPush === false) return; // 매장 설정에서 끔
+    // 탈퇴 유예 중인 계정은 앱이 탈퇴 안내 화면에 묶여 있다 — 알림으로 우회시키지 않는다
+    const owner = (await db.doc(`owners/${store.ownerId}`).get()).data();
+    if (owner?.accountStatus === "pending_deletion") return;
+
+    // 관리자 화면이 켜져 있으면 그 기기가 세션에 admin_seen_at을 남긴다(MainScreen).
+    // 그 표시가 도착할 시간을 주고 다시 읽어서, 누가 보고 있으면 보내지 않는다.
+    // 그 사이 손님이 바뀌었거나 이미 처리돼 세션이 끝났어도 보내지 않는다.
+    await new Promise((r) => setTimeout(r, SEEN_GRACE_MS));
+    const now = (await db.doc(`sessions/${sessionId}`).get()).data();
+    if (now?.mode !== "onboarding" || now?.phone !== after.phone) return;
+    const seenAt = now.admin_seen_at?.toDate?.() as Date | undefined;
+    if (seenAt && seenAt.getTime() >= new Date(event.time).getTime()) return;
+
+    const phone = String(after.phone);
+    const storeName = store.name || "내 매장";
+    await sendToOwner(
+      store.ownerId,
+      {
+        title: storeName,
+        body: `손님이 적립을 요청했어요 · 뒷자리 ${phone.slice(-4)}`,
+      },
+      {type: "give_request", storeCode, storeName},
+    );
   },
 );

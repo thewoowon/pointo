@@ -9,6 +9,7 @@
 
 import {signOutGoogle} from './google';
 import {ensureAnonymousSession, signOutFirebase} from './firebase';
+import {unregisterPushToken} from '../push';
 
 /**
  * 점주 로그아웃. 소셜 토큰과 Firebase 세션을 함께 정리한다.
@@ -17,6 +18,9 @@ import {ensureAnonymousSession, signOutFirebase} from './firebase';
  *   익명 세션을 다시 깔아 고객 화면의 Firestore 접근을 유지한다.
  */
 export async function signOutOwner(keepAnonymous = false): Promise<void> {
+  // 푸시 토큰은 세션이 살아있을 때만 지울 수 있다(규칙). 그래서 가장 먼저.
+  // 안 지우면 로그아웃한 기기로 이 계정 알림이 계속 간다.
+  await unregisterPushToken();
   // 애플은 별도 세션 해제 API가 없다 — Firebase 세션 종료로 충분하다.
   await signOutGoogle();
   await signOutFirebase();

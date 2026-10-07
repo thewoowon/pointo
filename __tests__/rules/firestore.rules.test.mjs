@@ -309,6 +309,25 @@ await check('미인증: Apple 토큰 읽기', DENY, () =>
 await check('정의되지 않은 컬렉션 접근', DENY, () =>
   getDoc(doc(ownerA, 'secretStuff/x')));
 
+console.log('\n[9] 푸시 토큰 — 본인 기기만');
+const 토큰 = {platform: 'ios', appVersion: '3.8.0', updatedAt: new Date()};
+await check('점주A: 자기 기기 토큰 등록', ALLOW, () =>
+  setDoc(doc(ownerA, 'owners/uidA/pushTokens/tokA'), 토큰));
+await check('점주A: 자기 토큰 갱신', ALLOW, () =>
+  setDoc(doc(ownerA, 'owners/uidA/pushTokens/tokA'), 토큰, {merge: true}));
+await check('점주A: 남의 계정에 토큰 심기', DENY, () =>
+  setDoc(doc(ownerA, 'owners/uidB/pushTokens/tokA'), 토큰));
+await check('키오스크: 토큰 등록', DENY, () =>
+  setDoc(doc(kiosk, 'owners/uidA/pushTokens/tokK'), 토큰));
+await check('점주A: 허용 외 필드', DENY, () =>
+  setDoc(doc(ownerA, 'owners/uidA/pushTokens/tokX'), {...토큰, uid: 'uidB'}));
+await check('점주A: 자기 토큰 읽기 (서버 전용)', DENY, () =>
+  getDoc(doc(ownerA, 'owners/uidA/pushTokens/tokA')));
+await check('점주B: 남의 토큰 삭제', DENY, () =>
+  deleteDoc(doc(ownerB, 'owners/uidA/pushTokens/tokA')));
+await check('점주A: 자기 토큰 해제', ALLOW, () =>
+  deleteDoc(doc(ownerA, 'owners/uidA/pushTokens/tokA')));
+
 console.log(`\n${'─'.repeat(50)}`);
 console.log(`통과 ${pass} / 실패 ${failures.length}`);
 if (failures.length) {
