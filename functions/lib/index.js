@@ -36,7 +36,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.purgeDeletedStores = exports.purgeDeletedOwners = exports.registerAppleToken = exports.onUserDeleted = exports.onOpinionCreated = exports.onOwnerCreated = exports.onStoreCreated = void 0;
+exports.onGiveRequested = exports.purgeDeletedStores = exports.purgeDeletedOwners = exports.registerAppleToken = exports.onUserDeleted = exports.onOpinionCreated = exports.onOwnerCreated = exports.onStoreCreated = void 0;
 const firestore_1 = require("firebase-functions/v2/firestore");
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const https_1 = require("firebase-functions/v2/https");
@@ -44,6 +44,7 @@ const firebase_functions_1 = require("firebase-functions");
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
 const firestore_2 = require("firebase-admin/firestore");
+const messaging_1 = require("firebase-admin/messaging");
 const nodemailer = __importStar(require("nodemailer"));
 const apple_signin_auth_1 = __importDefault(require("apple-signin-auth"));
 const params_1 = require("firebase-functions/params");
@@ -419,7 +420,7 @@ exports.registerAppleToken = (0, https_1.onRequest)({
  * 매일 실행. 탈퇴 유예(30일)가 지난 점주 계정을 실삭제한다.
  *   1) Apple refresh token revoke
  *   2) 소유 매장의 ownerId 해제 (매장·고객 데이터는 보존 — 재클레임 가능)
- *   3) owners/{uid}, ownerTokens/{uid} 문서 삭제
+ *   3) owners/{uid}(하위 pushTokens 포함), ownerTokens/{uid} 문서 삭제
  */
 exports.purgeDeletedOwners = (0, scheduler_1.onSchedule)({
     schedule: "every day 04:00",
@@ -469,8 +470,8 @@ exports.purgeDeletedOwners = (0, scheduler_1.onSchedule)({
                     firebase_functions_1.logger.warn(`unlink store ${code} failed:`, e);
                 }
             }
-            // 3) 계정/토큰 문서 삭제
-            await docSnap.ref.delete();
+            // 3) 계정/토큰 문서 삭제 — 하위 pushTokens까지 함께 지운다
+            await db.recursiveDelete(docSnap.ref);
             if (tok.exists)
                 await tokRef.delete();
             firebase_functions_1.logger.info(`purged owner ${uid} (unlinked ${codes.length} stores)`);
@@ -561,5 +562,95 @@ exports.purgeDeletedStores = (0, scheduler_1.onSchedule)({ schedule: "every day 
             firebase_functions_1.logger.error(`purge failed for store ${code}:`, e);
         }
     }
+});
+// ─── 적립 요청 푸시 ───────────────────────────────────────────────────────
+/** 이 코드로 실패한 토큰은 다시 살아나지 않으므로 지운다 */
+const DEAD_TOKEN_CODES = new Set([
+    "messaging/registration-token-not-registered",
+    "messaging/invalid-registration-token",
+]);
+/**
+ * 점주의 모든 기기로 푸시를 보낸다. 죽은 토큰은 그 자리에서 정리한다.
+ * 토큰은 앱이 owners/{uid}/pushTokens/{token}에 기기 단위로 등록한다.
+ */
+async function sendToOwner(uid, notification, data) {
+    const db = (0, firestore_2.getFirestore)();
+    const tokens = await db.collection(`owners/${uid}/pushTokens`).get();
+    if (tokens.empty)
+        return;
+    const res = await (0, messaging_1.getMessaging)().sendEachForMulticast({
+        tokens: tokens.docs.map((d) => d.id),
+        notification,
+        data,
+        apns: { payload: { aps: { sound: "default" } } },
+        // 손님이 카운터 앞에서 기다리는 중이라 지연되면 의미가 없다
+        android: { priority: "high" },
+    });
+    await Promise.all(res.responses.map(async (r, i) => {
+        var _a, _b, _c;
+        if (r.success)
+            return;
+        if (DEAD_TOKEN_CODES.has((_b = (_a = r.error) === null || _a === void 0 ? void 0 : _a.code) !== null && _b !== void 0 ? _b : "")) {
+            await tokens.docs[i].ref.delete();
+        }
+        else {
+            firebase_functions_1.logger.warn(`push to ${uid} failed: ${(_c = r.error) === null || _c === void 0 ? void 0 : _c.code}`);
+        }
+    }));
+}
+/** 관리자 화면의 "봤다" 표시를 기다리는 시간 */
+const SEEN_GRACE_MS = 5000;
+/**
+ * 손님이 적립을 요청하면(키오스크·손님 폰 웹에서 번호 입력) 점주 폰으로 알린다.
+ *
+ * 카운터 태블릿은 고객 모드로 두고 점주는 폰만 들고 있는 매장이 대상이다.
+ * 관리자 화면을 보고 있지 않으면 세션 문서가 바뀐 걸 알 방법이 없어서, 손님은
+ * 번호를 넣고 기다리는데 아무도 모르는 상황이 생긴다.
+ *
+ * 요청이 들어오는 길은 여러 곳(키오스크 입력, 약관 동의 후, 웹 QR)이지만 모두
+ * 세션을 {phone, mode: 'onboarding'}으로 바꾸므로 그 전이 하나만 본다.
+ * 어느 기기든 그 매장 관리자 화면이 켜져 있으면 적립 시트가 이미 뜨므로 보내지
+ * 않는다 — 안 그러면 관리자 태블릿을 쓰는 매장은 손님마다 점주 폰이 울린다.
+ */
+exports.onGiveRequested = (0, firestore_1.onDocumentWritten)({ document: "sessions/{sessionId}", region: REGION }, async (event) => {
+    var _a, _b, _c, _d, _e;
+    const before = (_a = event.data) === null || _a === void 0 ? void 0 : _a.before.data();
+    const after = (_b = event.data) === null || _b === void 0 ? void 0 : _b.after.data();
+    if (!after || after.mode !== "onboarding" || !after.phone)
+        return;
+    // 같은 손님 세션 안의 다른 변경(last_used 등)에는 다시 울리지 않는다
+    if ((before === null || before === void 0 ? void 0 : before.mode) === "onboarding" && (before === null || before === void 0 ? void 0 : before.phone) === after.phone)
+        return;
+    const sessionId = event.params.sessionId;
+    if (!sessionId.startsWith("session_"))
+        return;
+    const storeCode = sessionId.slice("session_".length);
+    const db = (0, firestore_2.getFirestore)();
+    const store = (await db.doc(`stores/${storeCode}`).get()).data();
+    if (!(store === null || store === void 0 ? void 0 : store.ownerId) || store.lifecycle === "pending_deletion")
+        return;
+    if (((_c = store.config) === null || _c === void 0 ? void 0 : _c.giveRequestPush) === false)
+        return; // 매장 설정에서 끔
+    // 탈퇴 유예 중인 계정은 앱이 탈퇴 안내 화면에 묶여 있다 — 알림으로 우회시키지 않는다
+    const owner = (await db.doc(`owners/${store.ownerId}`).get()).data();
+    if ((owner === null || owner === void 0 ? void 0 : owner.accountStatus) === "pending_deletion")
+        return;
+    // 관리자 화면이 켜져 있으면 그 기기가 세션에 admin_seen_at을 남긴다(MainScreen).
+    // 그 표시가 도착할 시간을 주고 다시 읽어서, 누가 보고 있으면 보내지 않는다.
+    // 그 사이 손님이 바뀌었거나 이미 처리돼 세션이 끝났어도 보내지 않는다.
+    await new Promise((r) => setTimeout(r, SEEN_GRACE_MS));
+    const now = (await db.doc(`sessions/${sessionId}`).get()).data();
+    if ((now === null || now === void 0 ? void 0 : now.mode) !== "onboarding" || (now === null || now === void 0 ? void 0 : now.phone) !== after.phone)
+        return;
+    const seenAt = (_e = (_d = now.admin_seen_at) === null || _d === void 0 ? void 0 : _d.toDate) === null || _e === void 0 ? void 0 : _e.call(_d);
+    if (seenAt && seenAt.getTime() >= new Date(event.time).getTime())
+        return;
+    const phone = String(after.phone);
+    const storeName = store.name || "내 매장";
+    await sendToOwner(store.ownerId, {
+        title: storeName,
+        // 알림 안내 화면(app-push.png)과 같은 문구
+        body: `${phone.slice(0, 3)}-****-${phone.slice(-4)} 고객이 적립을 요청했어요.`,
+    }, { type: "give_request", storeCode, storeName });
 });
 //# sourceMappingURL=index.js.map
