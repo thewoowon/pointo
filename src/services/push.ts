@@ -10,12 +10,14 @@
  * 지우므로, 여기서는 "로그인하면 등록, 로그아웃하면 해제"만 지키면 된다.
  */
 
-import {PermissionsAndroid, Platform} from 'react-native';
+import {Linking, PermissionsAndroid, Platform} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AuthorizationStatus,
   deleteToken,
   getMessaging,
   getToken,
+  hasPermission,
   onTokenRefresh,
   requestPermission,
 } from '@react-native-firebase/messaging';
@@ -50,32 +52,84 @@ const saveToken = async (uid: string, token: string) => {
   );
 };
 
-/** 알림 권한을 묻는다. 이미 정해졌으면 OS가 다시 묻지 않고 결과만 준다. */
-const ensurePermission = async (): Promise<boolean> => {
+export type PushPermission = 'granted' | 'denied' | 'undetermined';
+
+const isGranted = (status: number) =>
+  status === AuthorizationStatus.AUTHORIZED ||
+  status === AuthorizationStatus.PROVISIONAL;
+
+/**
+ * 지금 알림 권한 상태. **OS 팝업을 띄우지 않는다.**
+ *
+ * 안드로이드 13+는 "아직 안 물음"과 "거절"을 구별해 주지 않아서 허용이 아니면
+ * 전부 undetermined로 본다. 다시 요청했을 때 OS가 조용히 거절하면 그때 denied다.
+ */
+export const getPushPermission = async (): Promise<PushPermission> => {
   if (Platform.OS === 'android') {
     // 안드로이드 13(API 33)부터 알림이 런타임 권한이 됐다. 그 아래는 기본 허용.
+    if (Platform.Version < 33) return 'granted';
+    const ok = await PermissionsAndroid.check(
+      PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
+    );
+    return ok ? 'granted' : 'undetermined';
+  }
+  const status = await hasPermission(getMessaging());
+  if (isGranted(status)) return 'granted';
+  return status === AuthorizationStatus.NOT_DETERMINED
+    ? 'undetermined'
+    : 'denied';
+};
+
+/**
+ * OS 권한 팝업을 띄운다. 알림 안내 화면(PushPermissionScreen)에서만 부른다 —
+ * 맥락 없이 뜬 팝업은 거절되기 쉽고, iOS는 한 번 거절하면 다시 물을 수 없다.
+ */
+export const requestPushPermission = async (): Promise<boolean> => {
+  if (Platform.OS === 'android') {
     if (Platform.Version < 33) return true;
     const result = await PermissionsAndroid.request(
       PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
     );
     return result === PermissionsAndroid.RESULTS.GRANTED;
   }
-  const status = await requestPermission(getMessaging());
-  return (
-    status === AuthorizationStatus.AUTHORIZED ||
-    status === AuthorizationStatus.PROVISIONAL
-  );
+  return isGranted(await requestPermission(getMessaging()));
+};
+
+/** 이미 거절한 권한은 앱에서 다시 물을 수 없어 설정 앱으로 보낸다 */
+export const openNotificationSettings = () => {
+  Linking.openSettings().catch(() => {});
+};
+
+// ─── 알림 안내 화면 노출 기록 (기기 단위) ──────────────────────────────────
+
+const PRIMER_KEY = '@pointo_push_primer_seen';
+
+/** 안내 화면을 띄울 차례인가 — 한 번 본 기기, 이미 정해진 권한이면 띄우지 않는다 */
+export const shouldShowPushPrimer = async (): Promise<boolean> => {
+  try {
+    if ((await AsyncStorage.getItem(PRIMER_KEY)) === '1') return false;
+    return (await getPushPermission()) === 'undetermined';
+  } catch {
+    return false;
+  }
+};
+
+export const markPushPrimerSeen = async () => {
+  try {
+    await AsyncStorage.setItem(PRIMER_KEY, '1');
+  } catch {}
 };
 
 /**
  * 로그인한 점주 기기를 푸시 대상으로 등록한다. 실패해도 앱 흐름은 막지 않는다.
+ * **권한을 묻지 않는다** — 이미 허용된 기기만 등록한다(묻는 건 안내 화면의 몫).
  * 토큰이 갱신되면 따라서 다시 저장하도록 구독을 돌려준다.
  */
 export const registerPushToken = async (): Promise<(() => void) | null> => {
   const uid = ownerUid();
   if (!uid) return null;
   try {
-    if (!(await ensurePermission())) return null;
+    if ((await getPushPermission()) !== 'granted') return null;
     const messaging = getMessaging();
     await saveToken(uid, await getToken(messaging));
     return onTokenRefresh(messaging, token => {

@@ -15,6 +15,7 @@ import type {BottomSheetModal} from '@gorhom/bottom-sheet';
 import {useAuth, useFirestore, useOwnerStores, useTheme} from '../../hooks';
 import type {Theme} from '../../theme';
 import {signOutOwner} from '../../services/auth';
+import {shouldShowPushPrimer, unregisterPushToken} from '../../services/push';
 import {
   SettingIcon,
   GoogleIcon,
@@ -24,6 +25,7 @@ import {
 } from '../../components/Icons';
 import PinPad from '../../components/PinPad';
 import StoreModeSheet, {SheetStore} from './StoreModeSheet';
+import PhoneHandoffModal, {shouldShowPhoneHandoff} from './PhoneHandoffModal';
 import {
   hasDoneFirstGive,
   hasSeenOnboarding,
@@ -115,6 +117,7 @@ const SwitcherScreen = ({navigation}: any) => {
   const sheetRef = useRef<BottomSheetModal>(null);
   const [selectedStore, setSelectedStore] = useState<SheetStore | null>(null);
   const [pinVisible, setPinVisible] = useState(false);
+  const [handoffVisible, setHandoffVisible] = useState(false);
 
   /**
    * 목록 밖의 것들(첫 적립 체크리스트·설문 노출)을 판정한다.
@@ -143,6 +146,13 @@ const SwitcherScreen = ({navigation}: any) => {
       }
     }
     setSetup({guideSeen: await hasSeenOnboarding('setup'), gave});
+
+    // 알림 안내는 보통 매장 등록 직후에 보는데, 그 전에 매장을 만든 점주는 그 길을
+    // 지나지 않는다. 매장이 있는 계정이 여기 처음 왔을 때 한 번 대신 보여준다.
+    if (await shouldShowPushPrimer()) {
+      navigation.navigate('PushPermission');
+      return;
+    }
 
     // 계정 나이는 owners 문서에서 읽는다. 만든 지 며칠 안 된 점주에게 물으면
     // 답할 경험 자체가 없어서, 회수는 늘고 내용은 비게 된다.
@@ -182,7 +192,22 @@ const SwitcherScreen = ({navigation}: any) => {
   const handlePinSet = async (pin: string) => {
     setPinVisible(false);
     if (!selectedStore) return;
+    // 손님 앞에 둘 기기다 — 점주 알림이 잠금 화면 배너로 뜨지 않게 등록을 푼다.
+    // 잠금을 풀고 관리자로 돌아오면 usePushNotifications가 다시 등록한다.
+    await unregisterPushToken();
     await lockDeviceToClient(selectedStore.storeCode, selectedStore.name, pin);
+    // 처음 고정하는 기기면 "손님 요청은 폰으로" 안내를 한 번 거친다.
+    // PIN 패드(Modal)가 닫히는 중에 새 Modal을 띄우면 iOS가 무시하므로 잠깐 뒤에.
+    if (await shouldShowPhoneHandoff()) {
+      setTimeout(() => setHandoffVisible(true), 300);
+      return;
+    }
+    enterLockedClient();
+  };
+
+  const enterLockedClient = () => {
+    if (!selectedStore) return;
+    setHandoffVisible(false);
     initStoreCode(selectedStore.storeCode);
     setStoreName(selectedStore.name);
     setMode('client');
@@ -572,6 +597,11 @@ const SwitcherScreen = ({navigation}: any) => {
         subtitle="고객 모드에서 나올 때 이 PIN이 필요해요."
         onSuccess={handlePinSet}
         onCancel={() => setPinVisible(false)}
+      />
+      <PhoneHandoffModal
+        visible={handoffVisible}
+        email={ownerEmail}
+        onConfirm={enterLockedClient}
       />
     </View>
   );

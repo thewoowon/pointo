@@ -730,7 +730,8 @@ export const onGiveRequested = onDocumentWritten(
       store.ownerId,
       {
         title: storeName,
-        body: `손님이 적립을 요청했어요 · 뒷자리 ${phone.slice(-4)}`,
+        // 알림 안내 화면(app-push.png)과 같은 문구
+        body: `${phone.slice(0, 3)}-****-${phone.slice(-4)} 고객이 적립을 요청했어요.`,
       },
       {type: "give_request", storeCode, storeName},
     );

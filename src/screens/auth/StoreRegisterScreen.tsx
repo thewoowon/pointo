@@ -14,6 +14,7 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useFirestore, useTheme} from '../../hooks';
 import {hasSeenOnboarding} from '../../screens/onboarding';
+import {shouldShowPushPrimer} from '../../services/push';
 import type {Theme} from '../../theme';
 
 const StoreRegisterScreen = ({navigation, route}: any) => {
@@ -78,16 +79,22 @@ const StoreRegisterScreen = ({navigation, route}: any) => {
    * 않는데, 그 이유를 알려주는 화면이 없었다. "기기 두 대"가 실감나는 순간은
    * 로그인 직전이 아니라 내 매장이 막 생긴 지금이라 여기서 한 번 더 보여준다.
    * 두 번째 매장부터는 곧장 내 매장으로.
+   *
+   * 그 앞에 알림 권한 안내를 한 번 끼운다. 매장이 막 생긴 지금이 "손님 요청을
+   * 폰으로 받는다"가 와닿는 때다. 이미 권한이 정해진 기기는 건너뛴다.
    */
   const handleGoHome = async () => {
     if (!ownerUid) {
       navigation.navigate('Login');
       return;
     }
-    if (await hasSeenOnboarding('setup')) {
-      navigation.navigate('Switcher');
+    const next = (await hasSeenOnboarding('setup'))
+      ? {name: 'Switcher'}
+      : {name: 'Onboarding', params: {slot: 'setup'}};
+    if (await shouldShowPushPrimer()) {
+      navigation.navigate('PushPermission', {next});
     } else {
-      navigation.navigate('Onboarding', {slot: 'setup'});
+      navigation.navigate(next.name, next.params);
     }
   };
 

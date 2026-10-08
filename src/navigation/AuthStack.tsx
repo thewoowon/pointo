@@ -9,6 +9,7 @@ import {
   DeletionPendingScreen,
   OpinionScreen,
   SurveyScreen,
+  PushPermissionScreen,
 } from '../screens/common';
 import {OnboardingScreen, hasSeenOnboarding} from '../screens/onboarding';
 import {useAuth, useTheme} from '../hooks';
@@ -77,6 +78,11 @@ const AuthStack = () => {
       <Stack.Screen name="AccountSettings" component={AccountSettingsScreen} />
       <Stack.Screen name="Opinion" component={OpinionScreen} />
       <Stack.Screen name="Survey" component={SurveyScreen} />
+      <Stack.Screen
+        name="PushPermission"
+        component={PushPermissionScreen}
+        options={{gestureEnabled: false}}
+      />
       <Stack.Screen name="DeletionConfirm" component={DeletionConfirmScreen} />
       <Stack.Screen
         name="DeletionPending"
