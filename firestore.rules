@@ -153,6 +153,18 @@ service cloud.firestore {
       );
 
       allow delete: if false;
+
+      // 점주가 손님에게 붙이는 이름 (문서 ID = 전화번호).
+      // users 문서에 두지 않은 이유: users는 키오스크 익명 세션에 get이 열려 있어서,
+      // 번호만 알면 점주가 적어둔 이름까지 읽힌다. 여기는 그 매장 점주만 본다.
+      match /customerNames/{phone} {
+        allow read, delete: if ownsStore(code);
+        allow create, update: if ownsStore(code)
+          && request.resource.data.keys().hasOnly(['name', 'updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 20;
+      }
     }
 
     // ─── users — 고객 (문서 ID = 전화번호[_매장코드]) ──────────────────

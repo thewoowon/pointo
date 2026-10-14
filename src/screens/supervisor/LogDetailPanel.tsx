@@ -28,11 +28,14 @@ const formatPhone = (phone: string) =>
  */
 const LogDetailPanel = ({
   context,
+  customerName,
   onContextChange,
   isCompact,
   onBack,
 }: {
   context: SelectedLogContext;
+  /** 점주가 이 손님에게 붙인 이름 (없으면 번호만) */
+  customerName?: string;
   onContextChange: (next: SelectedLogContext) => void;
   isCompact: boolean;
   /** 모바일에서 목록으로 되돌아가기 */
@@ -92,6 +95,7 @@ const LogDetailPanel = ({
       <View style={styles.phoneRow}>
         <Text style={styles.phoneLabel}>고객 번호</Text>
         <Text style={styles.phoneValue}>
+          {customerName ? `${customerName} · ` : ''}
           {formatPhone(selectedLog.phone_number)}
         </Text>
       </View>

@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
-import {useAuth, useFirestore} from '../../hooks';
+import {useAuth, useCustomerNames, useFirestore} from '../../hooks';
 
-export type CustomerHit = User & {phone: string};
+export type CustomerHit = User & {phone: string; name?: string};
 
 /** 이 자리수부터 결과를 보여준다. 너무 짧으면 매장 전체가 다 걸린다. */
 export const MIN_QUERY_LENGTH = 2;
@@ -16,6 +16,7 @@ export const MIN_QUERY_LENGTH = 2;
 export function useCustomerSearch(visible: boolean) {
   const {storeCode} = useAuth();
   const {getAllUsers} = useFirestore(storeCode);
+  const {names} = useCustomerNames(storeCode);
 
   const [query, setQuery] = useState('');
   const [customers, setCustomers] = useState<CustomerHit[] | null>(null);
@@ -41,10 +42,20 @@ export function useCustomerSearch(visible: boolean) {
   }, [visible, load]);
 
   const digits = query.replace(/\D/g, '');
+  // 숫자만 치면 번호 검색, 글자가 섞이면 점주가 붙인 이름 검색.
+  // 이름은 "김" 한 글자로도 충분히 좁혀지므로 최소 길이를 두지 않는다.
+  const nameQuery = /\D/.test(query) ? query.trim() : '';
+  const ready = nameQuery.length > 0 || digits.length >= MIN_QUERY_LENGTH;
 
   const results = useMemo(() => {
-    if (!customers || digits.length < MIN_QUERY_LENGTH) return [];
-    return customers
+    if (!customers || !ready) return [];
+    const named = customers.map(c => ({...c, name: names.get(c.phone)}));
+    if (nameQuery) {
+      return named
+        .filter(c => c.name?.includes(nameQuery))
+        .sort((a, b) => (b.last_used ?? '').localeCompare(a.last_used ?? ''));
+    }
+    return named
       .filter(c => c.phone.includes(digits))
       .sort((a, b) => {
         // 뒷자리 입력이 실사용 대부분이라 끝자리 일치를 먼저 띄운다.
@@ -53,16 +64,18 @@ export function useCustomerSearch(visible: boolean) {
         if (aTail !== bTail) return bTail - aTail;
         return (b.last_used ?? '').localeCompare(a.last_used ?? '');
       });
-  }, [customers, digits]);
+  }, [customers, names, ready, nameQuery, digits]);
 
   return {
     query,
     setQuery,
-    digits,
+    /** 결과를 보여줄 만큼 입력했는지 (번호 2자리 이상 또는 이름 1자 이상) */
+    ready,
+    /** 이름으로 찾는 중인지 (빈 결과 문구가 달라진다) */
+    byName: nameQuery.length > 0,
     results,
     loading,
-    /** 최소 자리수를 채웠는데 결과가 없는 상태 (빈 결과 안내용) */
-    isEmpty:
-      !loading && digits.length >= MIN_QUERY_LENGTH && results.length === 0,
+    /** 입력은 충분한데 결과가 없는 상태 (빈 결과 안내용) */
+    isEmpty: !loading && ready && results.length === 0,
   };
 }

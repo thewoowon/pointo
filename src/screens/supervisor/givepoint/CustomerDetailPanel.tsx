@@ -1,6 +1,14 @@
-import React from 'react';
-import {ScrollView, StyleSheet, Text, View} from 'react-native';
+import React, {useEffect, useState} from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {primitives as p, fontFamily as f} from '../../../theme';
+import {CUSTOMER_NAME_MAX, useAuth, useCustomerNames} from '../../../hooks';
 import {formatRecentLogTime} from '../../../utils/recentLogs';
 import {totalCoupons} from '../../../utils/coupons';
 import {maskPhone} from '../logDisplay';
@@ -36,6 +44,35 @@ const CustomerDetailPanel = ({
   showTitle = false,
 }: CustomerDetailPanelProps) => {
   const rows = (user.recentLogs ?? []).slice(0, VISIBLE_ROWS);
+  const {storeCode} = useAuth();
+  const {names, saveName} = useCustomerNames(storeCode);
+  const name = names.get(phoneNumber) ?? '';
+
+  // 이름은 패널 안에서 바로 고친다. 모바일에선 이 패널 자체가 모달 위 시트라
+  // 편집용 모달을 또 띄우면 겹겹이 쌓인다.
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // 다른 고객으로 바뀌면 편집 중이던 것은 버린다
+  useEffect(() => setEditing(false), [phoneNumber]);
+
+  const startEdit = () => {
+    setDraft(name);
+    setEditing(true);
+  };
+
+  const commit = async () => {
+    if (saving) return;
+    if (draft.trim() === name) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    const ok = await saveName(phoneNumber, draft);
+    setSaving(false);
+    if (ok) setEditing(false);
+  };
 
   return (
     <ScrollView
@@ -49,6 +86,38 @@ const CustomerDetailPanel = ({
           <Text style={s.summaryLabel}>고객 번호</Text>
           <Text style={s.phone}>{maskPhone(phoneNumber)}</Text>
         </View>
+        {editing ? (
+          <View style={[s.summaryRow, s.summaryHead]}>
+            <TextInput
+              style={s.nameInput}
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="예) 김프로님"
+              placeholderTextColor={p.gray[300]}
+              maxLength={CUSTOMER_NAME_MAX}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={commit}
+            />
+            <Pressable onPress={() => setEditing(false)} hitSlop={8}>
+              <Text style={s.nameCancel}>취소</Text>
+            </Pressable>
+            <Pressable onPress={commit} hitSlop={8} disabled={saving}>
+              <Text style={s.nameSave}>{saving ? '저장 중' : '저장'}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable style={[s.summaryRow, s.summaryHead]} onPress={startEdit}>
+            <Text style={s.summaryLabel}>이름</Text>
+            {name ? (
+              <Text style={s.summaryValue} numberOfLines={1}>
+                {name}
+              </Text>
+            ) : (
+              <Text style={s.nameEmpty}>이름 붙이기</Text>
+            )}
+          </Pressable>
+        )}
         {isPointMode ? (
           <View style={s.summaryRow}>
             <Text style={s.summaryLabel}>보유 포인트</Text>
@@ -146,9 +215,36 @@ const s = StyleSheet.create({
     letterSpacing: -0.4,
   },
   summaryValue: {
+    flexShrink: 1,
     fontSize: 15,
     fontFamily: f.semibold,
     color: p.gray[900],
+    letterSpacing: -0.3,
+  },
+  nameEmpty: {
+    fontSize: 15,
+    fontFamily: f.medium,
+    color: p.blue[500],
+    letterSpacing: -0.3,
+  },
+  nameInput: {
+    flex: 1,
+    padding: 0,
+    fontSize: 15,
+    fontFamily: f.semibold,
+    color: p.gray[900],
+    letterSpacing: -0.3,
+  },
+  nameCancel: {
+    fontSize: 15,
+    fontFamily: f.regular,
+    color: p.gray[400],
+    letterSpacing: -0.3,
+  },
+  nameSave: {
+    fontSize: 15,
+    fontFamily: f.semibold,
+    color: p.blue[500],
     letterSpacing: -0.3,
   },
   sectionTitle: {

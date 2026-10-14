@@ -13,6 +13,7 @@ import {
 import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {
   useAuth,
+  useCustomerNames,
   useFirestore,
   useAnalytics,
   useLayoutMode,
@@ -77,6 +78,7 @@ const MainScreen = ({navigation}: any) => {
   const {showList, showDetailPanel} = useMasterDetail(showDetail);
   const {storeCode, setIsAuthenticated, initStoreCode} = useAuth();
   const {getLogs, getLogsByPhoneNumber, hasAnyLog} = useFirestore(storeCode);
+  const {names: customerNames} = useCustomerNames(storeCode);
   const {track} = useAnalytics();
   // 적립/사용 시트를 여는 두 경로 —
   // (1) 세션: 고객이 태블릿에 번호를 입력해 시작한 흐름
@@ -681,7 +683,11 @@ const MainScreen = ({navigation}: any) => {
                             <Text
                               numberOfLines={1}
                               style={[styles.rowPhone, styles.colMember]}>
-                              {maskPhone(statistic.phone_number)}
+                              {customerNames.has(statistic.phone_number)
+                                ? `${customerNames.get(
+                                    statistic.phone_number,
+                                  )} · ${statistic.phone_number.slice(-4)}`
+                                : maskPhone(statistic.phone_number)}
                             </Text>
                             <Text style={[styles.rowTime, styles.colTime]}>
                               {dayjs(statistic.timestamp).format('HH:mm')}
@@ -741,6 +747,11 @@ const MainScreen = ({navigation}: any) => {
             {showDetailPanel && (
               <LogDetailPanel
                 context={selectedContext}
+                customerName={
+                  selectedContext.selectedLog
+                    ? customerNames.get(selectedContext.selectedLog.phone_number)
+                    : undefined
+                }
                 onContextChange={setSelectedContext}
                 isCompact={isCompact}
                 onBack={() => setShowDetail(false)}

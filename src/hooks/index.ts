@@ -5,6 +5,7 @@ export {default as useStoreConfig} from './useStoreConfig';
 export {default as useStoreLifecycle} from './useStoreLifecycle';
 export {default as usePushNotifications} from './usePushNotifications';
 export {default as useOwnerStores} from './useOwnerStores';
+export {default as useCustomerNames, CUSTOMER_NAME_MAX} from './useCustomerNames';
 export type {OwnerStore, DeletedOwnerStore, OwnerStores} from './useOwnerStores';
 export type {StoreLifecycle} from './useStoreLifecycle';
 export {default as useDeviceType} from './useDeviceType';

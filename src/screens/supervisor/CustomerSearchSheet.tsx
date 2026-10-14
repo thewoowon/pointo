@@ -53,7 +53,7 @@ const CustomerSearchSheet = ({
   const s = useMemo(() => createStyles(theme, isCompact), [theme, isCompact]);
   const {storeCode} = useAuth();
   const storeConfig = useStoreConfig(storeCode);
-  const {query, setQuery, digits, results, loading, isEmpty} =
+  const {query, setQuery, ready, byName, results, loading, isEmpty} =
     useCustomerSearch(visible);
 
   const holdingLabel = (c: CustomerHit) =>
@@ -78,16 +78,19 @@ const CustomerSearchSheet = ({
           <TextInput
             style={s.input}
             value={query}
-            onChangeText={t => setQuery(t.replace(/\D/g, ''))}
-            placeholder="전화번호 뒷자리"
+            onChangeText={setQuery}
+            placeholder="이름 또는 번호 뒷자리"
             placeholderTextColor={theme.color.texticon.onNormal.lowemp}
-            keyboardType="number-pad"
-            maxLength={11}
+            maxLength={20}
+            autoCorrect={false}
+            autoCapitalize="none"
             autoFocus
           />
           <MagnifierIcon />
         </View>
-        <Text style={s.helper}>뒷자리만 입력해도 찾을 수 있어요</Text>
+        <Text style={s.helper}>
+          번호는 뒷자리만, 이름은 붙여둔 이름으로 찾을 수 있어요
+        </Text>
       </View>
 
       <View style={s.resultArea}>
@@ -95,15 +98,17 @@ const CustomerSearchSheet = ({
           <View style={s.stateBox}>
             <ActivityIndicator color={theme.color.surface.brand.primary} />
           </View>
-        ) : digits.length < MIN_QUERY_LENGTH ? (
+        ) : !ready ? (
           <View style={s.stateBox}>
             <Text style={s.stateText}>
-              번호를 {MIN_QUERY_LENGTH}자리 이상 입력해주세요
+              번호는 {MIN_QUERY_LENGTH}자리 이상 입력해주세요
             </Text>
           </View>
         ) : isEmpty ? (
           <View style={s.stateBox}>
-            <Text style={s.stateText}>등록되지 않은 번호예요</Text>
+            <Text style={s.stateText}>
+              {byName ? '그 이름의 손님이 없어요' : '등록되지 않은 번호예요'}
+            </Text>
           </View>
         ) : (
           <ScrollView keyboardShouldPersistTaps="handled">
@@ -113,7 +118,9 @@ const CustomerSearchSheet = ({
                 style={s.row}
                 onPress={() => onSelect(c.phone)}>
                 <View style={s.rowLeft}>
-                  <Text style={s.rowPhone}>{maskPhone(c.phone)}</Text>
+                  <Text style={s.rowPhone} numberOfLines={1}>
+                    {c.name ? `${c.name} · ${c.phone.slice(-4)}` : maskPhone(c.phone)}
+                  </Text>
                   <Text style={s.rowVisit}>{lastVisitLabel(c.last_used)}</Text>
                 </View>
                 <Text style={s.rowHolding}>{holdingLabel(c)}</Text>
@@ -237,7 +244,7 @@ const createStyles = (theme: Theme, isCompact: boolean) =>
       paddingVertical: 16,
       marginBottom: 10,
     },
-    rowLeft: {gap: 4},
+    rowLeft: {flexShrink: 1, gap: 4},
     rowPhone: {
       fontFamily: 'SFUIDisplay-Medium',
       fontSize: 17,

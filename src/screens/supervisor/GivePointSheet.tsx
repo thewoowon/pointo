@@ -10,6 +10,7 @@ import {
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {primitives as p, fontFamily as f} from '../../theme';
 import {NewXIcon, RightChevronIcon} from '../../components/Icons';
+import {useAuth, useCustomerNames} from '../../hooks';
 import {useGivePoint} from './useGivePoint';
 import {maskPhone} from './logDisplay';
 import {
@@ -51,6 +52,9 @@ const GivePointSheet = ({
   // 바깥 Provider가 이미 잰 창 인셋을 받아 직접 패딩으로 넣는다.
   const insets = useSafeAreaInsets();
   const [detailVisible, setDetailVisible] = useState(false);
+  const {storeCode} = useAuth();
+  const {names} = useCustomerNames(storeCode);
+  const customerName = names.get(phoneNumber);
 
   // 새 고객이 열릴 때마다 상세 시트는 닫아둔다
   useEffect(() => {
@@ -105,8 +109,13 @@ const GivePointSheet = ({
 
         <Pressable style={s.customerRow} onPress={() => setDetailVisible(true)}>
           <View style={s.customerText}>
-            <Text style={s.customerLabel}>고객 번호</Text>
-            <Text style={s.customerPhone}>{maskPhone(phoneNumber)}</Text>
+            {/* 이름이 있으면 이름이 주인공, 번호는 위 작은 줄로 내린다 */}
+            <Text style={s.customerLabel}>
+              {customerName ? maskPhone(phoneNumber) : '고객 번호'}
+            </Text>
+            <Text style={s.customerPhone} numberOfLines={1}>
+              {customerName ?? maskPhone(phoneNumber)}
+            </Text>
           </View>
           <View style={s.moreBtn}>
             <Text style={s.moreText}>자세히</Text>
@@ -176,7 +185,7 @@ const s = StyleSheet.create({
     borderBottomColor: p.slate[100],
     gap: 12,
   },
-  customerText: {gap: 2},
+  customerText: {flexShrink: 1, gap: 2},
   customerLabel: {
     fontSize: 12,
     fontFamily: f.regular,

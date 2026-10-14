@@ -347,6 +347,15 @@ export const onUserDeleted = onDocumentDeleted(
     }
 
     const db = getFirestore();
+
+    // 점주가 붙여둔 이름도 함께 지운다. 문서 ID가 전화번호라 남겨두면
+    // 탈퇴한 손님의 번호가 매장에 그대로 남는다.
+    try {
+      await db.doc(`stores/${storeCode}/customerNames/${phone}`).delete();
+    } catch (e) {
+      logger.warn(`onUserDeleted: ${docId} — 이름 정리 실패:`, e);
+    }
+
     const query = db
       .collection("logs")
       .where("phone_number", "==", phone)
