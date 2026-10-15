@@ -10,6 +10,10 @@
  *
  * 폴백이 추가된 뒤로는 새 중복이 생기지 않는다. 대상은 10명뿐이다.
  *
+ * ⚠️ 2026-10-16 정정: 폴백 이후에도 생겼다. 키오스크 조회(getUser)가 읽기
+ *    오류를 "없는 번호"로 돌려줘서, 일시적인 오류 한 번에 손님이 약관 화면을
+ *    거쳐 새로 가입된다. 10/14·10/15에 2명 (010-****-3608, 010-****-0081).
+ *
  * ── 복구 규칙 ───────────────────────────────────────────────────────────
  * stamps  : max(레거시 % spc, 복합 % spc)
  *           앱은 진행도를 `stamps % spc`로 보여준다. 그래서 단순히 더하면
@@ -21,12 +25,14 @@
  * level   : max — 등급이 내려가면 안 된다
  * created_at : 더 이른 쪽 — 실제 가입일
  * couponIssuedAt : 두 배열을 합쳐 시간순 정렬 (만료 계산 근거)
+ * recentLogs : 합쳐서 최신순 10건 (고객정보 상세의 최근내역)
+ * last_used  : 더 늦은 쪽
  *
- * 복구 후 레거시 문서는 삭제한다. 복합 문서가 진짜 계정이 된다.
- *
- * ⚠️ onUserDeleted Function이 배포된 뒤에는 이 스크립트를 그대로 쓰면 안 된다.
- *    사용자 문서 삭제가 그 고객의 로그 삭제를 유발한다. 배포 후에 돌려야 한다면
- *    삭제 대신 `merged: true` 표시만 남기도록 바꿀 것.
+ * 복합 문서가 진짜 계정이 된다. 레거시 문서는 **지우지 않고** `mergedInto`
+ * 표시만 남긴다. onUserDeleted가 배포돼 있어서, 문서를 지우면 그 번호·그
+ * 매장의 로그가 전부 지워진다 — 같은 손님의 이력 전체다. 앱은 복합 문서를
+ * 먼저 찾으므로 남아 있는 레거시는 읽히지 않는다. 표시가 있는 쌍은 다시
+ * 돌려도 건너뛴다(이중 합산 방지).
  *
  * ── 실행 ────────────────────────────────────────────────────────────────
  *   node scripts/merge-duplicate-users.mjs            # dry-run
@@ -89,6 +95,7 @@ async function main() {
     if (docs.length < 2) continue;
     const legacy = docs.find((d) => !d.id.includes("_"));
     const composite = docs.find((d) => d.id.includes("_"));
+    if (legacy?.get("mergedInto")) continue; // 이미 병합한 쌍
     if (legacy && composite) pairs.push({ phone, legacy, composite });
   }
 
@@ -103,13 +110,21 @@ async function main() {
     const L = legacy.data();
     const C = composite.data();
 
-    const stamps = Math.max((L.stamps ?? 0) % spc, (C.stamps ?? 0) % spc);
+    // 합이 한 판을 안 넘으면 더한다 — 리셋 뒤 새로 받은 스탬프도 진짜 적립이다.
+    // 넘으면 쿠폰 발급 시점을 재현할 수 없으니 예전처럼 나은 쪽을 취한다.
+    const l = (L.stamps ?? 0) % spc;
+    const c = (C.stamps ?? 0) % spc;
+    const stamps = l + c < spc ? l + c : Math.max(l, c);
     const coupons = mergeCoupons(C.coupons, L.coupons);
     const merged = {
       stamps,
       level: Math.max(L.level ?? 0, C.level ?? 0),
       coupons,
       couponIssuedAt: mergeIssuedAt(C.couponIssuedAt, L.couponIssuedAt),
+      recentLogs: [...(C.recentLogs ?? []), ...(L.recentLogs ?? [])]
+        .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))
+        .slice(0, 10),
+      last_used: [L.last_used, C.last_used].filter(Boolean).sort().pop() ?? C.last_used,
     };
     const createdAt = [L.created_at, C.created_at].filter(Boolean).sort()[0];
     if (createdAt) merged.created_at = createdAt;
@@ -169,9 +184,11 @@ async function main() {
 
   for (const p of plan) {
     await p.composite.ref.update(p.merged);
-    await p.legacy.ref.delete();
-    // terms 문서도 복합 ID 쪽으로 정리 (없으면 무시)
-    await db.doc(`terms/${p.legacy.id}`).delete().catch(() => {});
+    // 삭제하지 않는다 — onUserDeleted가 이 손님의 로그 전체를 지운다
+    await p.legacy.ref.update({
+      mergedInto: p.composite.id,
+      mergedAt: new Date().toISOString(),
+    });
     console.log(`  복구 ${mask(p.phone)}`);
   }
 
