@@ -747,11 +747,6 @@ const MainScreen = ({navigation}: any) => {
             {showDetailPanel && (
               <LogDetailPanel
                 context={selectedContext}
-                customerName={
-                  selectedContext.selectedLog
-                    ? customerNames.get(selectedContext.selectedLog.phone_number)
-                    : undefined
-                }
                 onContextChange={setSelectedContext}
                 isCompact={isCompact}
                 onBack={() => setShowDetail(false)}

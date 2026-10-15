@@ -1,10 +1,18 @@
 import React, {useMemo} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import dayjs from 'dayjs';
-import {useTheme} from '../../hooks';
+import {CUSTOMER_NAME_MAX, useTheme} from '../../hooks';
 import type {Theme} from '../../theme';
 import {ShortRightArrowIcon, XIcon} from '../../components/Icons';
 import {logActionStyle, logSummary} from './logDisplay';
+import {useNameEditor} from './useNameEditor';
 
 export type SelectedLogContext = {
   selectedLog: Log | null;
@@ -28,14 +36,11 @@ const formatPhone = (phone: string) =>
  */
 const LogDetailPanel = ({
   context,
-  customerName,
   onContextChange,
   isCompact,
   onBack,
 }: {
   context: SelectedLogContext;
-  /** 점주가 이 손님에게 붙인 이름 (없으면 번호만) */
-  customerName?: string;
   onContextChange: (next: SelectedLogContext) => void;
   isCompact: boolean;
   /** 모바일에서 목록으로 되돌아가기 */
@@ -45,6 +50,9 @@ const LogDetailPanel = ({
   const styles = useMemo(() => createStyles(theme), [theme]);
 
   const {selectedLog, viewMode} = context;
+  // 목록에서 "이분 누구더라" 하고 누르는 곳이 여기라, 이름도 여기서 바로 붙인다.
+  // 아래 early return보다 먼저 불러야 한다 (훅 순서).
+  const nameEditor = useNameEditor(selectedLog?.phone_number ?? '');
   const isHistory = viewMode === 'list';
 
   /** 태블릿 전용 — 패널이 상주하므로 선택을 비울 수단이 따로 필요하다. */
@@ -95,9 +103,54 @@ const LogDetailPanel = ({
       <View style={styles.phoneRow}>
         <Text style={styles.phoneLabel}>고객 번호</Text>
         <Text style={styles.phoneValue}>
-          {customerName ? `${customerName} · ` : ''}
           {formatPhone(selectedLog.phone_number)}
         </Text>
+      </View>
+
+      <View style={styles.nameRow}>
+        <Text style={styles.phoneLabel}>이름</Text>
+        {nameEditor.editing ? (
+          <>
+            <TextInput
+              style={styles.nameInput}
+              value={nameEditor.draft}
+              onChangeText={nameEditor.setDraft}
+              placeholder="예) 김프로님"
+              placeholderTextColor={theme.color.texticon.onNormal.lowemp}
+              maxLength={CUSTOMER_NAME_MAX}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={nameEditor.commit}
+            />
+            <Pressable onPress={nameEditor.cancel} hitSlop={8}>
+              <Text style={styles.nameCancel}>취소</Text>
+            </Pressable>
+            <Pressable
+              onPress={nameEditor.commit}
+              hitSlop={8}
+              disabled={nameEditor.saving}>
+              <Text style={styles.nameAction}>
+                {nameEditor.saving ? '저장 중' : '저장'}
+              </Text>
+            </Pressable>
+          </>
+        ) : (
+          <Pressable
+            style={styles.nameTap}
+            onPress={nameEditor.start}
+            hitSlop={8}>
+            {nameEditor.name ? (
+              <>
+                <Text style={styles.nameValue} numberOfLines={1}>
+                  {nameEditor.name}
+                </Text>
+                <Text style={styles.nameCancel}>수정</Text>
+              </>
+            ) : (
+              <Text style={styles.nameAction}>이름 붙이기</Text>
+            )}
+          </Pressable>
+        )}
       </View>
 
       {!isHistory ? (
@@ -223,10 +276,50 @@ const createStyles = (theme: Theme) =>
     },
     phoneRow: {
       flexDirection: 'row',
-      marginBottom: 24,
+      marginBottom: 8,
       justifyContent: 'flex-start',
       alignItems: 'center',
       gap: 10,
+    },
+    nameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minHeight: 28,
+      marginBottom: 24,
+    },
+    nameTap: {
+      flexShrink: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    nameValue: {
+      flexShrink: 1,
+      color: theme.color.texticon.onNormal.highestemp,
+      fontFamily: theme.font.semibold,
+      fontSize: 17,
+      letterSpacing: -0.5,
+    },
+    nameInput: {
+      flex: 1,
+      padding: 0,
+      color: theme.color.texticon.onNormal.highestemp,
+      fontFamily: theme.font.semibold,
+      fontSize: 17,
+      letterSpacing: -0.5,
+    },
+    nameCancel: {
+      color: theme.color.texticon.onNormal.midemp,
+      fontFamily: theme.font.regular,
+      fontSize: 15,
+      letterSpacing: -0.3,
+    },
+    nameAction: {
+      color: theme.color.texticon.onNormal.primary,
+      fontFamily: theme.font.semibold,
+      fontSize: 15,
+      letterSpacing: -0.3,
     },
     phoneLabel: {
       color: theme.color.texticon.onNormal.midemp,
