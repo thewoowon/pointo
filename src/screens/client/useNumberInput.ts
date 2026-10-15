@@ -103,8 +103,20 @@ export function useNumberInput() {
     }
     const phoneNumber = `010${number}`;
     setIsLoading(true);
-    const response = await getUser(phoneNumber);
-    setIsLoading(false);
+    let response;
+    try {
+      response = await getUser(phoneNumber);
+    } catch (error) {
+      // 조회 실패를 "없는 번호"로 넘기면 기존 손님이 새로 가입돼 쿠폰이 안 보인다.
+      console.error('Error looking up user:', error);
+      Alert.alert(
+        '잠시 후 다시 시도해주세요',
+        '인터넷 연결이 불안정해 정보를 불러오지 못했어요.',
+      );
+      return;
+    } finally {
+      setIsLoading(false);
+    }
 
     if (!response) {
       try {
@@ -194,7 +206,17 @@ export function useNumberInput() {
       return;
     }
     const phoneNumber = `010${number}`;
-    const existingUser = await getUser(phoneNumber);
+    let existingUser;
+    try {
+      existingUser = await getUser(phoneNumber);
+    } catch (error) {
+      console.error('Error looking up user:', error);
+      Alert.alert(
+        '잠시 후 다시 시도해주세요',
+        '인터넷 연결이 불안정해 정보를 불러오지 못했어요.',
+      );
+      return;
+    }
     if (!existingUser) {
       Alert.alert('가입 이력 없음', '해당 번호로 가입된 계정이 없습니다.');
       return;

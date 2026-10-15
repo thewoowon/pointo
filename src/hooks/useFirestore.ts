@@ -147,19 +147,18 @@ const useFirestore = (storeCode?: string | null) => {
     }
   }
 
+  /**
+   * 고객 한 명 조회. 없으면 undefined, **읽기 실패면 throw**.
+   *
+   * 예전엔 실패도 undefined로 돌려줬다. 키오스크는 undefined를 "가입 안 된
+   * 번호"로 읽어 약관 화면을 띄우고, 손님이 동의하면 백지 복합 문서가 생긴다.
+   * 앱은 복합 문서를 먼저 찾으므로 그 순간부터 기존 쿠폰·레벨이 안 보인다.
+   * (KB000001, 2026-10-14·15에 2명. 일시적인 읽기 오류 한 번이면 충분했다)
+   */
   async function getUser(userId: string) {
-    try {
-      const resolved = await _resolveUserDoc(userId);
-      if (!resolved) {
-        console.log('No such document!');
-        return undefined;
-      }
-      console.log('User Document data:', resolved.snap.data());
-      return resolved.snap.data();
-    } catch (error) {
-      console.error('Error getting document:', error);
-      return undefined;
-    }
+    const resolved = await _resolveUserDoc(userId);
+    if (!resolved) return undefined;
+    return resolved.snap.data();
   }
 
   async function updateUser(userId: string, data: any) {
