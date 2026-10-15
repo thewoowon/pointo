@@ -619,7 +619,7 @@
 				CODE_SIGN_ENTITLEMENTS = KBffee/KBffee.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CXVHHLS2K4;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = KBffee/Info.plist;
@@ -656,7 +656,7 @@
 				CODE_SIGN_ENTITLEMENTS = KBffee/KBffee.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = CXVHHLS2K4;
 				INFOPLIST_FILE = KBffee/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "포인토";
