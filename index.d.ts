@@ -117,6 +117,11 @@ interface StoreConfig {
   // 브랜딩
   welcomeLines: string[];
   guideLines: string[];
+  /**
+   * 대기화면 문구 (최대 2줄). 비어 있거나 없으면 적립 규칙으로 자동 생성한다
+   * — utils/idleMessage.idleLinesOf 참고.
+   */
+  idleLines?: string[];
   companyName: string;
   contactEmail: string;
 }

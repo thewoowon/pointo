@@ -17,6 +17,7 @@ import {
   calcPointsFromAmount,
   validateRatePct,
 } from '../../utils/reward';
+import {IDLE_LINE_MAX, autoIdleLines} from '../../utils/idleMessage';
 
 /** 적립률 예시에 쓰는 결제 금액. 사장님이 실제로 든 숫자를 그대로 쓴다. */
 const RATE_EXAMPLE_AMOUNT = 12_000;
@@ -45,12 +46,14 @@ const createSubComponents = (styles: Styles) => {
     onChangeText,
     keyboardType = 'default',
     placeholder,
+    maxLength,
   }: {
     label: string;
     value: string;
     onChangeText: (text: string) => void;
     keyboardType?: 'default' | 'numeric' | 'email-address';
     placeholder?: string;
+    maxLength?: number;
   }) => (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -60,6 +63,7 @@ const createSubComponents = (styles: Styles) => {
         onChangeText={onChangeText}
         keyboardType={keyboardType}
         placeholder={placeholder}
+        maxLength={maxLength}
       />
     </View>
   );
@@ -96,6 +100,8 @@ const StoreSettingsScreen = ({navigation}: any) => {
   const [contactEmail, setContactEmail] = useState(storeConfig.contactEmail);
   const [guideLine0, setGuideLine0] = useState(storeConfig.guideLines[0] ?? '');
   const [guideLine1, setGuideLine1] = useState(storeConfig.guideLines[1] ?? '');
+  const [idleLine0, setIdleLine0] = useState(storeConfig.idleLines?.[0] ?? '');
+  const [idleLine1, setIdleLine1] = useState(storeConfig.idleLines?.[1] ?? '');
   const [couponMode, setCouponMode] = useState<'single' | 'double'>(
     storeConfig.couponTypes.length >= 2 ? 'double' : 'single',
   );
@@ -127,6 +133,8 @@ const StoreSettingsScreen = ({navigation}: any) => {
     setContactEmail(storeConfig.contactEmail);
     setGuideLine0(storeConfig.guideLines[0] ?? '');
     setGuideLine1(storeConfig.guideLines[1] ?? '');
+    setIdleLine0(storeConfig.idleLines?.[0] ?? '');
+    setIdleLine1(storeConfig.idleLines?.[1] ?? '');
     setCouponMode(storeConfig.couponTypes.length >= 2 ? 'double' : 'single');
     setCouponNames(
       Object.fromEntries(storeConfig.couponTypes.map(ct => [ct.id, ct.name])),
@@ -207,6 +215,23 @@ const StoreSettingsScreen = ({navigation}: any) => {
         {cancelable: true, onDismiss: () => resolve(false)},
       );
     });
+
+  // 자리표시자로 보여줄 자동 문구. 저장 전 입력값(쿠폰 이름·스탬프 수·적립률)을
+  // 따라가야 "비워두면 이렇게 나와요"가 거짓말이 되지 않는다.
+  const autoIdle = autoIdleLines({
+    ...storeConfig,
+    mode: storeMode,
+    stampsPerCoupon: parseInt(stampsPerCoupon, 10) || storeConfig.stampsPerCoupon,
+    couponTypes: storeConfig.couponTypes.map(ct => ({
+      ...ct,
+      name: couponNames[ct.id] ?? ct.name,
+    })),
+    pointEarnMode,
+    rewardRateBps: (() => {
+      const rate = validateRatePct(rewardRatePct);
+      return rate.ok ? rate.bps : storeConfig.rewardRateBps;
+    })(),
+  });
 
   const handleSave = async () => {
     const st = parseInt(sessionTimeout, 10);
@@ -289,6 +314,7 @@ const StoreSettingsScreen = ({navigation}: any) => {
       companyName,
       contactEmail,
       guideLines: [guideLine0, guideLine1].filter(l => l.length > 0),
+      idleLines: [idleLine0, idleLine1].map(l => l.trim()).filter(Boolean),
       couponTypes: newCouponTypes,
       couponSequence: newCouponSequence,
       levelIncrementOn: newCouponSequence[0],
@@ -624,6 +650,26 @@ const StoreSettingsScreen = ({navigation}: any) => {
                   : '적립 요청 알림을 보내지 않아요.'}
               </Text>
             </View>
+          </Section>
+
+          <Section title="대기화면 문구">
+            <Field
+              label="1줄"
+              value={idleLine0}
+              onChangeText={setIdleLine0}
+              placeholder={autoIdle[0]}
+              maxLength={IDLE_LINE_MAX}
+            />
+            <Field
+              label="2줄"
+              value={idleLine1}
+              onChangeText={setIdleLine1}
+              placeholder={autoIdle[1]}
+              maxLength={IDLE_LINE_MAX}
+            />
+            <Text style={styles.segmentHint}>
+              비워두면 적립 혜택을 자동으로 보여드려요.
+            </Text>
           </Section>
 
           <Section title="안내 메시지">

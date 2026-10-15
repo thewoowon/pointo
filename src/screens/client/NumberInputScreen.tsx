@@ -31,6 +31,7 @@ import {LoadingOverlay} from '../../components/overlay';
 import DashboardView from './DashboardView';
 import {useNumberInput} from './useNumberInput';
 import {IDLE_BACKGROUNDS} from './idleBackgrounds';
+import {idleLinesOf} from '../../utils/idleMessage';
 
 const SUMMER_COLORS = {
   accent: c.surface.brand.primary,
@@ -300,8 +301,19 @@ const IdleOverlay = ({ctx}: {ctx: ReturnType<typeof useNumberInput>}) => {
           style={StyleSheet.absoluteFill}
         />
         <View style={s.idleSloganWrap}>
-          <Text style={s.idleSlogan}>함께 모으는 즐거움</Text>
-          <Text style={s.idleWordmark}>Pointo</Text>
+          {/* 슬로건 대신 매장 혜택. 점주 문구가 없으면 적립 규칙으로 만든다.
+              Pointo 워드마크는 매장 안 손님에게 우리 이름이 보이는 몇 안 되는
+              자리라 점주가 문구를 바꿔도 남긴다. */}
+          {idleLinesOf(ctx.storeConfig).map((line, i) => (
+            <Text
+              key={i}
+              style={s.idleSlogan}
+              numberOfLines={1}
+              adjustsFontSizeToFit>
+              {line}
+            </Text>
+          ))}
+          <Text style={[s.idleWordmark, s.idleWordmarkGap]}>Pointo</Text>
         </View>
         <Animated.Text style={[s.idleTapHint, {opacity: ctx.hintOpacity}]}>
           화면을 터치하면 돌아갑니다
@@ -605,6 +617,7 @@ const s = StyleSheet.create({
   idleSloganWrap: {
     alignItems: 'center',
     gap: 0,
+    paddingHorizontal: 32,
   },
   idleSlogan: {
     fontSize: 32,
@@ -612,7 +625,7 @@ const s = StyleSheet.create({
     color: '#FFFFFF',
     textAlign: 'center',
     letterSpacing: -1,
-    lineHeight: 32,
+    lineHeight: 44,
     textShadowColor: 'rgba(0,0,0,0.35)',
     textShadowOffset: {width: 0, height: 2},
     textShadowRadius: 12,
@@ -626,6 +639,7 @@ const s = StyleSheet.create({
     textShadowOffset: {width: 0, height: 2},
     textShadowRadius: 12,
   },
+  idleWordmarkGap: {marginTop: 12},
   idleTapHint: {
     position: 'absolute',
     bottom: 48,
