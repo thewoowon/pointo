@@ -318,6 +318,23 @@ exports.onUserDeleted = (0, firestore_1.onDocumentDeleted)({ document: "users/{d
         return;
     }
     const db = (0, firestore_2.getFirestore)();
+    // 같은 손님의 쌍둥이 문서(레거시 `{번호}` ↔ 복합 `{번호}_{매장}`)가 남아
+    // 있으면 아무것도 지우지 않는다. 로그·이름은 번호+매장으로 묶여 있어서,
+    // 중복 문서 하나를 치웠을 뿐인데 그 손님의 이력 전체가 날아간다.
+    const twinId = separator === -1 ? `${phone}_${storeCode}` : phone;
+    const twin = await db.doc(`users/${twinId}`).get();
+    if (twin.exists && twin.get("store_code") === storeCode) {
+        firebase_functions_1.logger.info(`onUserDeleted: ${docId} — 같은 손님의 ${twinId}가 남아 있어 정리를 건너뜁니다.`);
+        return;
+    }
+    // 점주가 붙여둔 이름도 함께 지운다. 문서 ID가 전화번호라 남겨두면
+    // 탈퇴한 손님의 번호가 매장에 그대로 남는다.
+    try {
+        await db.doc(`stores/${storeCode}/customerNames/${phone}`).delete();
+    }
+    catch (e) {
+        firebase_functions_1.logger.warn(`onUserDeleted: ${docId} — 이름 정리 실패:`, e);
+    }
     const query = db
         .collection("logs")
         .where("phone_number", "==", phone)
