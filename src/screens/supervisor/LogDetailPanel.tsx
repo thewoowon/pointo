@@ -11,8 +11,10 @@ import dayjs from 'dayjs';
 import {CUSTOMER_NAME_MAX, useTheme} from '../../hooks';
 import type {Theme} from '../../theme';
 import {ShortRightArrowIcon, XIcon} from '../../components/Icons';
-import {logActionStyle, logSummary} from './logDisplay';
+import {totalCoupons} from '../../utils/coupons';
+import {logActionStyle, logSummary, summarizeVisits} from './logDisplay';
 import {useNameEditor} from './useNameEditor';
+import {useCustomerBalance} from './useCustomerBalance';
 
 export type SelectedLogContext = {
   selectedLog: Log | null;
@@ -23,6 +25,10 @@ export type SelectedLogContext = {
 
 const formatPhone = (phone: string) =>
   phone.replace(/(\d{3})(\d{4})(\d{4})/, '$1-$2-$3');
+
+/** 올해면 연도를 뺀다. 첫 방문은 작년일 때가 많아서 연도가 필요하다. */
+const formatVisitDate = (at: Date) =>
+  dayjs(at).format(dayjs(at).isSame(dayjs(), 'year') ? 'M월 D일' : 'YY년 M월 D일');
 
 /**
  * 적립내역 우측 상세 패널.
@@ -53,6 +59,13 @@ const LogDetailPanel = ({
   // 목록에서 "이분 누구더라" 하고 누르는 곳이 여기라, 이름도 여기서 바로 붙인다.
   // 아래 early return보다 먼저 불러야 한다 (훅 순서).
   const nameEditor = useNameEditor(selectedLog?.phone_number ?? '');
+  const {user, storeConfig} = useCustomerBalance(
+    selectedLog?.phone_number ?? '',
+  );
+  const visit = useMemo(
+    () => summarizeVisits(context.logList, storeConfig.mode, user?.created_at),
+    [context.logList, storeConfig.mode, user?.created_at],
+  );
   const isHistory = viewMode === 'list';
 
   /** 태블릿 전용 — 패널이 상주하므로 선택을 비울 수단이 따로 필요하다. */
@@ -153,6 +166,13 @@ const LogDetailPanel = ({
         )}
       </View>
 
+      <CustomerStats
+        user={user}
+        storeConfig={storeConfig}
+        visit={visit}
+        styles={styles}
+      />
+
       {!isHistory ? (
         <>
           <View style={styles.card}>
@@ -195,6 +215,74 @@ const LogDetailPanel = ({
             ))}
           </ScrollView>
         </View>
+      )}
+    </View>
+  );
+};
+
+/**
+ * 손님 요약 — 보유 현황 두 칸 + 방문 횟수.
+ *
+ * 보유 현황은 users 문서에서, 방문은 로그에서 나온다. 문서를 아직 못 읽었거나
+ * 없는 손님이면 보유 칸만 비워 두고 방문은 그대로 보여준다.
+ */
+const CustomerStats = ({
+  user,
+  storeConfig,
+  visit,
+  styles,
+}: {
+  user: User | null;
+  storeConfig: StoreConfig;
+  visit: ReturnType<typeof summarizeVisits>;
+  styles: ReturnType<typeof createStyles>;
+}) => {
+  const unit = storeConfig.pointUnit;
+  const spc = storeConfig.stampsPerCoupon;
+  const cells: {label: string; value: string}[] =
+    storeConfig.mode === 'point'
+      ? [
+          {
+            label: '보유 포인트',
+            value: user ? `${user.points.toLocaleString()}${unit}` : '–',
+          },
+          {
+            label: '누적 적립',
+            value: `${visit.pointsEarned.toLocaleString()}${unit}`,
+          },
+        ]
+      : [
+          {
+            label: '보유 쿠폰',
+            value: user ? `${totalCoupons(user.coupons)}개` : '–',
+          },
+          {
+            label: '스탬프',
+            value: user ? `${user.stamps % spc} / ${spc}` : '–',
+          },
+        ];
+  cells.push({label: '방문', value: `${visit.visits.toLocaleString()}회`});
+
+  return (
+    <View style={styles.statsWrap}>
+      <View style={styles.statsCard}>
+        {cells.map(cell => (
+          <View key={cell.label} style={styles.statCell}>
+            <Text style={styles.statLabel}>{cell.label}</Text>
+            <Text
+              style={styles.statValue}
+              numberOfLines={1}
+              adjustsFontSizeToFit>
+              {cell.value}
+            </Text>
+          </View>
+        ))}
+      </View>
+      {visit.firstVisit && visit.lastVisit && (
+        <Text style={styles.visitDates}>
+          첫 방문 {formatVisitDate(visit.firstVisit)} · 마지막 방문{' '}
+          {formatVisitDate(visit.lastVisit)}
+        </Text>
       )}
     </View>
   );
@@ -286,7 +374,7 @@ const createStyles = (theme: Theme) =>
       alignItems: 'center',
       gap: 10,
       minHeight: 28,
-      marginBottom: 24,
+      marginBottom: 16,
     },
     nameTap: {
       flexShrink: 1,
@@ -334,6 +422,37 @@ const createStyles = (theme: Theme) =>
       fontSize: 20,
       lineHeight: 28,
       letterSpacing: -1,
+    },
+    statsWrap: {marginBottom: 20, gap: 8},
+    statsCard: {
+      flexDirection: 'row',
+      paddingVertical: 16,
+      backgroundColor: theme.color.surface.normal.bg1,
+      borderRadius: 8,
+    },
+    statCell: {flex: 1, alignItems: 'center', gap: 2, paddingHorizontal: 8},
+    statLabel: {
+      color: theme.color.texticon.onNormal.midemp,
+      fontFamily: theme.font.medium,
+      fontSize: 13,
+      lineHeight: 20,
+      letterSpacing: -0.5,
+    },
+    statValue: {
+      color: theme.color.texticon.onNormal.highestemp,
+      fontFamily: theme.font.semibold,
+      fontSize: 18,
+      lineHeight: 26,
+      letterSpacing: -0.5,
+      fontVariant: ['tabular-nums'],
+    },
+    visitDates: {
+      paddingHorizontal: 4,
+      color: theme.color.texticon.onNormal.midemp,
+      fontFamily: theme.font.regular,
+      fontSize: 13,
+      lineHeight: 20,
+      letterSpacing: -0.5,
     },
     card: {
       paddingVertical: 20,

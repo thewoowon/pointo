@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import type {Theme} from '../../theme';
 
 // 적립내역 화면 공용 표시 규칙 (마스킹 + pill 색). MainScreen·바텀시트·상세뷰가 공유.
@@ -66,4 +67,46 @@ export const logActionStyle = (
         bg: theme.palette.blue[100],
         fg: theme.color.texticon.onNormal.primary,
       };
+};
+
+export type VisitSummary = {
+  /** 적립이든 사용이든 기록이 남은 날의 수. 하루에 적립하고 쓰면 1회다. */
+  visits: number;
+  firstVisit: Date | null;
+  lastVisit: Date | null;
+  /** 포인트 적립 합계. 포인트 모드 로그만 센다. */
+  pointsEarned: number;
+};
+
+/**
+ * 손님 한 명의 로그 → 방문 요약.
+ *
+ * 첫 방문은 가입일(created_at)과 가장 오래된 로그 중 이른 쪽이다. 로그 조회에
+ * 상한이 있어 아주 오래된 단골은 로그만으론 첫 방문이 늦게 잡힌다.
+ *
+ * 누적 사용은 세지 않는다. 2026-04-16 이전 로그는 사용 시 스탬프를 직접 깎던
+ * 모델이라 지금 로그와 같은 잣대로 더할 수 없다.
+ */
+export const summarizeVisits = (
+  logs: Log[],
+  storeMode: StoreConfig['mode'],
+  createdAt?: string,
+): VisitSummary => {
+  const days = new Set<string>();
+  let first: Date | null = createdAt ? new Date(createdAt) : null;
+  let last: Date | null = null;
+  let pointsEarned = 0;
+
+  for (const log of logs) {
+    const at = new Date(log.timestamp);
+    days.add(dayjs(at).format('YYYY-MM-DD'));
+    if (!first || at < first) first = at;
+    if (!last || at > last) last = at;
+    // mode가 없는 옛 로그는 매장의 현재 모드로 본다 (LogMode 주석 참고)
+    if (log.action === 'stamp_saved' && (log.mode ?? storeMode) === 'point') {
+      pointsEarned += Number(log.stamp) || 0;
+    }
+  }
+
+  return {visits: days.size, firstVisit: first, lastVisit: last, pointsEarned};
 };

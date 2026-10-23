@@ -345,7 +345,9 @@ const useFirestore = (storeCode?: string | null) => {
         ...storeFilter,
         where('phone_number', '==', phoneNumber),
         orderBy('timestamp', 'desc'),
-        limit(50),
+        // 적립내역 상세가 이 목록으로 방문 횟수를 센다. 50건이면 단골이 잘린다.
+        // 500은 주 3회 3년치 — 상한은 안전장치일 뿐 실제로 닿는 손님은 없다.
+        limit(500),
       );
 
       const querySnapshot = await getDocs(logsQuery);

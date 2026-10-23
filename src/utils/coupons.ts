@@ -132,6 +132,25 @@ export function filterExpiredCoupons(
   return {coupons: filtered, issuedAt: filteredIssuedAt, expiredCount};
 }
 
+/**
+ * users 문서 raw data → 이 매장 화면에 보여줄 User.
+ *
+ * 쿠폰 키를 매장 설정에 맞추고(normalizeUser) 만료된 장을 걷어낸다. 보유 현황을
+ * 그리는 곳은 이 둘을 늘 같이 해야 화면끼리 숫자가 어긋나지 않는다.
+ */
+export function toStoreUser(
+  data: Record<string, any>,
+  config: Pick<StoreConfig, 'couponTypes' | 'mode' | 'couponExpiryDays'>,
+): User {
+  const user = normalizeUser(data, config.couponTypes, config.mode);
+  const {coupons, issuedAt} = filterExpiredCoupons(
+    user.coupons,
+    user.couponIssuedAt,
+    config.couponExpiryDays,
+  );
+  return {...user, coupons, couponIssuedAt: issuedAt};
+}
+
 /** 보유 쿠폰 1장 = 1개 항목. 발급 시점이 제각각이라 만료일도 장마다 다르다. */
 export type CouponEntry = {
   /** 리스트 key. `${typeId}-${index}` */

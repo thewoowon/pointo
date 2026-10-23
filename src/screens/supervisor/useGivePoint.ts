@@ -15,11 +15,10 @@ import {
   getTierFromLevel,
 } from '../../analytics/events';
 import {
-  normalizeUser,
+  toStoreUser,
   addCouponTimestamp,
   buildCouponEntries,
   removeCouponEntries,
-  filterExpiredCoupons,
 } from '../../utils/coupons';
 import {pushRecentLog} from '../../utils/recentLogs';
 import {calcPointsFromAmount, MAX_PURCHASE_AMOUNT} from '../../utils/reward';
@@ -678,23 +677,7 @@ export function useGivePoint(
             if (!data) {
               return;
             }
-            const userProfile = normalizeUser(
-              data,
-              storeConfig.couponTypes,
-              storeConfig.mode,
-            );
-            const {coupons: validCoupons, issuedAt: validIssuedAt} =
-              filterExpiredCoupons(
-                userProfile.coupons,
-                userProfile.couponIssuedAt,
-                storeConfig.couponExpiryDays,
-              );
-            const filtered = {
-              ...userProfile,
-              coupons: validCoupons,
-              couponIssuedAt: validIssuedAt,
-            };
-            setUser(filtered);
+            setUser(toStoreUser(data, storeConfig));
             setLoaded(true);
           }
         });
