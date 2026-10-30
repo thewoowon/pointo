@@ -84,14 +84,30 @@ const useFirestore = (storeCode?: string | null) => {
   const _docId = (phoneNumber: string) =>
     getUserDocId(phoneNumber, storeCode);
 
-  /** 복합 ID 우선 조회, 없으면 레거시(전화번호만) 폴백 */
-  async function _resolveUserDoc(phoneNumber: string) {
+  /**
+   * 복합 ID 우선 조회, 없으면 레거시(전화번호만) 폴백.
+   *
+   * `confirmAbsence`면 "없음"을 서버가 확인한 경우에만 null을 돌려주고,
+   * 오프라인 캐시가 말한 "없음"은 throw한다. 캐시는 예전에 본 "없는 문서"를
+   * 오류 없이 그대로 돌려주기 때문에 getUser의 catch로는 못 걸러낸다.
+   * (KB000001, 2026-10-26·29에 3명 — 매장 인터넷이 끊긴 채 조회하고 가입됐다)
+   */
+  async function _resolveUserDoc(
+    phoneNumber: string,
+    {confirmAbsence = false}: {confirmAbsence?: boolean} = {},
+  ) {
     const db = getFirestore();
+    const assertFromServer = (snap: {metadata: {fromCache: boolean}}) => {
+      if (confirmAbsence && snap.metadata.fromCache) {
+        throw new Error('오프라인 캐시로는 가입 여부를 판단할 수 없습니다');
+      }
+    };
     const compositeId = _docId(phoneNumber);
     const compositeSnap = await getDoc(doc(db, 'users', compositeId));
     if (compositeSnap.exists) {
       return {id: compositeId, snap: compositeSnap};
     }
+    assertFromServer(compositeSnap);
     // 레거시 폴백: 복합 ID 이전에 생성된 유저 (store_code 정확히 일치만 허용)
     if (storeCode) {
       const legacySnap = await getDoc(doc(db, 'users', phoneNumber));
@@ -101,6 +117,7 @@ const useFirestore = (storeCode?: string | null) => {
           return {id: phoneNumber, snap: legacySnap};
         }
       }
+      assertFromServer(legacySnap);
     }
     return null;
   }
@@ -154,9 +171,11 @@ const useFirestore = (storeCode?: string | null) => {
    * 번호"로 읽어 약관 화면을 띄우고, 손님이 동의하면 백지 복합 문서가 생긴다.
    * 앱은 복합 문서를 먼저 찾으므로 그 순간부터 기존 쿠폰·레벨이 안 보인다.
    * (KB000001, 2026-10-14·15에 2명. 일시적인 읽기 오류 한 번이면 충분했다)
+   *
+   * 오프라인이면 오류 없이 캐시의 "없음"이 돌아오므로 그것도 throw한다.
    */
   async function getUser(userId: string) {
-    const resolved = await _resolveUserDoc(userId);
+    const resolved = await _resolveUserDoc(userId, {confirmAbsence: true});
     if (!resolved) return undefined;
     return resolved.snap.data();
   }
