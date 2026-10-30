@@ -15,10 +15,13 @@
  *    거쳐 새로 가입된다. 10/14·10/15에 2명 (010-****-3608, 010-****-0081).
  *
  * ── 복구 규칙 ───────────────────────────────────────────────────────────
- * stamps  : max(레거시 % spc, 복합 % spc)
- *           앱은 진행도를 `stamps % spc`로 보여준다. 그래서 단순히 더하면
- *           10명 중 5명이 오히려 **줄어든다.** 둘 중 나은 쪽을 취해 아무도
- *           손해 보지 않게 한다.
+ * stamps  : (레거시 % spc) + (복합 % spc), 한 판을 넘으면 앱처럼 이월한다.
+ *           넘친 판마다 레거시의 phase 순서대로 쿠폰을 발급하고 나머지만
+ *           남긴다. 복합 문서는 레거시 이후에 생기므로 "레거시 다음에 복합
+ *           적립이 쌓였다"는 순서가 실제와 같다.
+ *           (2026-10-30 정정: 예전엔 넘으면 max를 취했다. 9 + 6이면 6개가
+ *           사라져 손님이 손해를 본다 — 010-****-9982)
+ * phase   : 레거시 기준으로 이월 발급만큼 진행. 복합의 phase는 가입 기본값이다.
  * coupons : 레거시 + 복합 (합산)
  *           서로 다른 문서에 각각 쌓인 별개의 보유분이라 더하는 것이 맞다.
  *           같은 문서 안의 중복 키(beverage/coupon_b)와는 다른 상황이다.
@@ -76,7 +79,10 @@ function mergeIssuedAt(a = {}, b = {}) {
 
 async function main() {
   const storeSnap = await db.doc(`stores/${STORE_CODE}`).get();
-  const spc = storeSnap.data()?.config?.stampsPerCoupon ?? 10;
+  const config = storeSnap.data()?.config ?? {};
+  const spc = config.stampsPerCoupon ?? 10;
+  const seq = config.couponSequence ?? ["coupon_a", "coupon_b"];
+  const levelOn = config.levelIncrementOn ?? seq[0];
 
   const snapshot = await db
     .collection("users")
@@ -110,17 +116,32 @@ async function main() {
     const L = legacy.data();
     const C = composite.data();
 
-    // 합이 한 판을 안 넘으면 더한다 — 리셋 뒤 새로 받은 스탬프도 진짜 적립이다.
-    // 넘으면 쿠폰 발급 시점을 재현할 수 없으니 예전처럼 나은 쪽을 취한다.
+    // 리셋 뒤 새로 받은 스탬프도 진짜 적립이다. 넘친 판은 useGivePoint의
+    // handleApprove와 같은 방식으로 쿠폰이 된다.
     const l = (L.stamps ?? 0) % spc;
     const c = (C.stamps ?? 0) % spc;
-    const stamps = l + c < spc ? l + c : Math.max(l, c);
+    const carried = Math.floor((l + c) / spc);
+    const stamps = (l + c) % spc;
     const coupons = mergeCoupons(C.coupons, L.coupons);
+    const couponIssuedAt = mergeIssuedAt(C.couponIssuedAt, L.couponIssuedAt);
+    let level = Math.max(L.level ?? 0, C.level ?? 0);
+    let phase = seq.includes(L.phase) ? L.phase : seq[0];
+    // 판이 넘친 건 복합 문서의 마지막 적립 때다
+    const carriedAt =
+      [...(C.recentLogs ?? [])].map((r) => r.at).filter(Boolean).sort().pop() ??
+      new Date().toISOString();
+    for (let i = 0; i < carried; i++) {
+      coupons[phase] = (coupons[phase] ?? 0) + 1;
+      couponIssuedAt[phase] = [...(couponIssuedAt[phase] ?? []), carriedAt].sort();
+      if (phase === levelOn) level += 1;
+      phase = seq[(seq.indexOf(phase) + 1) % seq.length];
+    }
     const merged = {
       stamps,
-      level: Math.max(L.level ?? 0, C.level ?? 0),
+      phase,
+      level,
       coupons,
-      couponIssuedAt: mergeIssuedAt(C.couponIssuedAt, L.couponIssuedAt),
+      couponIssuedAt,
       recentLogs: [...(C.recentLogs ?? []), ...(L.recentLogs ?? [])]
         .sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))
         .slice(0, 10),
@@ -148,7 +169,8 @@ async function main() {
     console.log(
       `${mask(p.phone)} | ${String(p.before.stamps).padStart(2)} → ${String(p.after.stamps).padStart(2)}     |` +
         ` ${String(p.before.level).padStart(2)} → ${String(p.after.level).padStart(2)}    |` +
-        ` ${String(p.before.coupons).padStart(2)} → ${String(p.after.coupons).padStart(2)}`,
+        ` ${String(p.before.coupons).padStart(2)} → ${String(p.after.coupons).padStart(2)}` +
+        `  ${JSON.stringify(p.merged.coupons)} phase ${p.merged.phase}`,
     );
   }
 
