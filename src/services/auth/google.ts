@@ -1,4 +1,4 @@
-import {Platform} from 'react-native';
+import {Linking, Platform} from 'react-native';
 import GoogleAuthModule from '@thewoowon/google-rn';
 import {GOOGLE_IOS_CLIENT_ID, GOOGLE_AOS_CLIENT_ID} from '@env';
 
@@ -42,6 +42,28 @@ const clientId =
 
 let configured = false;
 
+/**
+ * 안드로이드는 Custom Tab에서 로그인한 뒤 구글이 reversed client id 스킴
+ * (com.googleusercontent.apps.…:/oauth2callback?code=…)으로 앱을 다시 연다.
+ * iOS는 네이티브 모듈이 콜백을 직접 받지만, 안드로이드 모듈은 그 URL을
+ * handleOpenURL로 넘겨받아야만 토큰 교환을 한다. 이걸 이어주지 않으면
+ * signIn() 프라미스가 영원히 끝나지 않고 로그인 화면에 그대로 머문다.
+ */
+const OAUTH_REDIRECT_PREFIX = 'com.googleusercontent.apps.';
+let redirectListenerAttached = false;
+
+const attachAndroidRedirectListener = () => {
+  if (Platform.OS !== 'android' || redirectListenerAttached) return;
+  redirectListenerAttached = true;
+  Linking.addEventListener('url', ({url}) => {
+    if (!url?.startsWith(OAUTH_REDIRECT_PREFIX)) return;
+    GoogleAuthModule.handleOpenURL(url).catch((error: unknown) => {
+      // 대기 중인 로그인이 없을 때(NO_PENDING_AUTH) 들어온 콜백은 무시한다.
+      console.warn('[google] handleOpenURL 실패:', error);
+    });
+  });
+};
+
 /** 앱 시작 시 1회 호출. signIn 전에 반드시 선행되어야 한다. (redirectUri·PKCE는 네이티브 기본값) */
 export const configureGoogle = async (): Promise<void> => {
   if (configured) return;
@@ -53,6 +75,7 @@ export const configureGoogle = async (): Promise<void> => {
     clientId,
     scopes: ['openid', 'profile', 'email'],
   });
+  attachAndroidRedirectListener();
   configured = true;
 };
 
