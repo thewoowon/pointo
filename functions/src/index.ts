@@ -141,6 +141,95 @@ ${opts.quote ? `
     `;
 }
 
+// ─── 점주 환영 메일 ────────────────────────────────────────────────────────
+
+/**
+ * 가입한 점주 본인에게 보내는 환영 메일.
+ *
+ * 인사보다 "첫 적립까지 가는 길"이 본론이다. 가입하고 매장만 만든 채 첫 적립
+ * 없이 멈추는 곳이 많아서(12-01 실측: 0건 32%, 셀프 테스트에서 멈춤 41%),
+ * 앱 밖에서 한 번 더 순서를 짚어준다. 직접 연락은 부담스러워도 메일 답장은
+ * 들어오므로, 답장이 우리 쪽으로 오게 Reply-To를 건다.
+ *
+ * 정보성 안내라 (광고) 표기·수신 동의 대상이 아니다. 할인·프로모션 문구를
+ * 넣는 순간 광고성이 되니 여기엔 넣지 않는다.
+ */
+function welcomeHtml(): string {
+  const BLUE = "#2974FF";
+  const steps = [
+    {
+      title: "매장 만들기",
+      body: "앱 첫 화면 <b>내 매장</b>에서 매장을 만들고, 스탬프 몇 개에 어떤 보상을 줄지 정해요.",
+    },
+    {
+      title: "기기 역할 정하기",
+      body: "카운터에 둘 태블릿이나 남는 폰은 <b>고객용</b>, 사장님 폰은 <b>관리자용</b>으로 열어요.",
+    },
+    {
+      title: "첫 적립 해보기",
+      body: "고객용 화면에 사장님 번호를 넣고, 관리자용 화면에서 적립해 보세요. 한 번 해보면 손님 받을 준비는 끝이에요.",
+    },
+  ]
+    .map(
+      (s, i) => `
+          <tr>
+            <td style="vertical-align: top; padding: 10px 12px 10px 0; width: 28px;">
+              <div style="width: 26px; height: 26px; border-radius: 13px; background: ${BLUE}; color: white; font-weight: 700; font-size: 14px; line-height: 26px; text-align: center;">${i + 1}</div>
+            </td>
+            <td style="padding: 10px 0;">
+              <div style="color: #191D2B; font-weight: 700; font-size: 15px; margin-bottom: 4px;">${s.title}</div>
+              <div style="color: #4E5968; font-size: 14px; line-height: 1.6;">${s.body}</div>
+            </td>
+          </tr>`,
+    )
+    .join("");
+
+  return `
+      <div style="font-family: -apple-system, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #191D2B; word-break: keep-all;">
+        <h2 style="margin: 0 0 8px; font-size: 22px;">반가워요, 사장님!</h2>
+        <p style="color: #4E5968; font-size: 15px; line-height: 1.6; margin: 0;">
+          포인토로 종이 쿠폰 없이 단골을 모을 준비가 됐어요.<br />
+          첫 적립까지는 3단계면 충분해요.
+        </p>
+
+        <div style="background: #F6F7F9; border-radius: 12px; padding: 12px 20px; margin: 24px 0;">
+          <table style="width: 100%; border-collapse: collapse;">${steps}
+          </table>
+        </div>
+
+        <p style="color: #4E5968; font-size: 14px; line-height: 1.6;">
+          막히는 부분이 있으면 이 메일에 바로 답장 주세요. 직접 읽고 답해 드릴게요.
+        </p>
+
+        <a href="https://hellopointo.com"
+           style="display: inline-block; background: ${BLUE}; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 8px;">
+          포인토 둘러보기
+        </a>
+
+        <p style="color: #8B95A1; font-size: 12px; margin-top: 32px;">
+          포인토에 가입하셔서 보내드리는 안내 메일이에요.
+        </p>
+      </div>
+    `;
+}
+
+/** 가입한 점주에게 환영 메일. 실패해도 가입 트리거를 실패시키지 않는다. */
+async function sendWelcome(to: string, uid: string) {
+  try {
+    await getTransporter().sendMail({
+      from: `"포인토" <${gmailEmail.value()}>`,
+      to,
+      // 점주 답장은 사람이 읽는 주소로. 발신 계정은 알림용이라 아무도 안 본다.
+      replyTo: NOTIFY_EMAILS[0],
+      subject: "포인토에 오신 걸 환영해요",
+      html: welcomeHtml(),
+    });
+    logger.info(`Welcome email sent: owner:${uid}`);
+  } catch (error) {
+    logger.error(`Failed to send welcome email (owner:${uid}):`, error);
+  }
+}
+
 /** ISO 문자열을 한국 시간 표기로 */
 function formatKst(iso: string): string {
   return new Date(iso).toLocaleString("ko-KR", {timeZone: "Asia/Seoul"});
@@ -208,8 +297,10 @@ export const onOwnerCreated = onDocumentCreated(
 
     // 로그인 수단은 owners 문서에 없다. Auth 쪽이 원본이라 거기서 읽는다.
     let provider = "(확인 불가)";
+    let authEmail: string | undefined;
     try {
       const user = await getAuth().getUser(uid);
+      authEmail = user.email;
       const ids = user.providerData.map((p) => p.providerId);
       provider = ids
         .map((id) =>
@@ -233,6 +324,14 @@ export const onOwnerCreated = onDocumentCreated(
     });
 
     await sendNotice(`[포인토] 새 점주 가입: ${email}`, html, `owner:${uid}`);
+
+    // 받는 주소는 owners 문서가 아니라 Auth에서 읽는다. 문서 필드는 클라이언트가
+    // 쓰는 값이라 남의 주소를 넣으면 그 사람에게 우리 메일이 나간다.
+    // 애플 "이메일 가리기"면 privaterelay 주소인데, Apple Developer에 발신 주소를
+    // 등록하지 않으면 애플이 조용히 버린다(실패로 돌아오지도 않는다).
+    if (authEmail) {
+      await sendWelcome(authEmail, uid);
+    }
   },
 );
 
