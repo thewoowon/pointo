@@ -141,35 +141,26 @@ ${opts.quote ? `
     `;
 }
 
-// ─── 점주 환영 메일 ────────────────────────────────────────────────────────
+// ─── 점주에게 가는 안내 메일 (환영·3일차) ────────────────────────────────────
 
 /**
- * 가입한 점주 본인에게 보내는 환영 메일.
+ * 점주 본인에게 가는 안내 메일의 공통 틀. 제목 → 한 줄 설명 → 번호 단계 →
+ * "답장 주세요" 순서. 번호 단계가 본론이라 틀을 하나로 묶어 둔다.
  *
- * 인사보다 "첫 적립까지 가는 길"이 본론이다. 가입하고 매장만 만든 채 첫 적립
- * 없이 멈추는 곳이 많아서(12-01 실측: 0건 32%, 셀프 테스트에서 멈춤 41%),
- * 앱 밖에서 한 번 더 순서를 짚어준다. 직접 연락은 부담스러워도 메일 답장은
- * 들어오므로, 답장이 우리 쪽으로 오게 Reply-To를 건다.
- *
- * 정보성 안내라 (광고) 표기·수신 동의 대상이 아니다. 할인·프로모션 문구를
+ * 전부 정보성 안내라 (광고) 표기·수신 동의 대상이 아니다. 할인·프로모션 문구를
  * 넣는 순간 광고성이 되니 여기엔 넣지 않는다.
+ *
+ * lead·steps는 HTML 그대로 들어간다. 점주가 입력한 값(매장 이름 등)은 넣기 전에
+ * escapeHtml을 거칠 것.
  */
-function welcomeHtml(): string {
+function ownerMailHtml(opts: {
+  title: string;
+  lead: string;
+  steps: {title: string; body: string}[];
+  cta?: {label: string; href: string};
+}): string {
   const BLUE = "#2974FF";
-  const steps = [
-    {
-      title: "매장 만들기",
-      body: "앱 첫 화면 <b>내 매장</b>에서 매장을 만들고, 스탬프 몇 개에 어떤 보상을 줄지 정해요.",
-    },
-    {
-      title: "기기 역할 정하기",
-      body: "카운터에 둘 태블릿이나 남는 폰은 <b>고객용</b>, 사장님 폰은 <b>관리자용</b>으로 열어요.",
-    },
-    {
-      title: "첫 적립 해보기",
-      body: "고객용 화면에 사장님 번호를 넣고, 관리자용 화면에서 적립해 보세요. 한 번 해보면 손님 받을 준비는 끝이에요.",
-    },
-  ]
+  const steps = opts.steps
     .map(
       (s, i) => `
           <tr>
@@ -184,12 +175,20 @@ function welcomeHtml(): string {
     )
     .join("");
 
+  const cta = opts.cta ?
+    `
+        <a href="${opts.cta.href}"
+           style="display: inline-block; background: ${BLUE}; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 8px;">
+          ${opts.cta.label}
+        </a>
+` :
+    "";
+
   return `
       <div style="font-family: -apple-system, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; color: #191D2B; word-break: keep-all;">
-        <h2 style="margin: 0 0 8px; font-size: 22px;">반가워요, 사장님!</h2>
+        <h2 style="margin: 0 0 8px; font-size: 22px;">${opts.title}</h2>
         <p style="color: #4E5968; font-size: 15px; line-height: 1.6; margin: 0;">
-          포인토로 종이 쿠폰 없이 단골을 모을 준비가 됐어요.<br />
-          첫 적립까지는 3단계면 충분해요.
+          ${opts.lead}
         </p>
 
         <div style="background: #F6F7F9; border-radius: 12px; padding: 12px 20px; margin: 24px 0;">
@@ -200,12 +199,7 @@ function welcomeHtml(): string {
         <p style="color: #4E5968; font-size: 14px; line-height: 1.6;">
           막히는 부분이 있으면 이 메일에 바로 답장 주세요. 직접 읽고 답해 드릴게요.
         </p>
-
-        <a href="https://hellopointo.com"
-           style="display: inline-block; background: ${BLUE}; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 8px;">
-          포인토 둘러보기
-        </a>
-
+${cta}
         <p style="color: #8B95A1; font-size: 12px; margin-top: 32px;">
           포인토에 가입하셔서 보내드리는 안내 메일이에요.
         </p>
@@ -213,20 +207,161 @@ function welcomeHtml(): string {
     `;
 }
 
-/** 가입한 점주에게 환영 메일. 실패해도 가입 트리거를 실패시키지 않는다. */
-async function sendWelcome(to: string, uid: string) {
+/**
+ * 점주 본인에게 안내 메일을 보낸다. 실패해도 throw하지 않고 false를 돌려준다
+ * (가입 트리거·스케줄러를 메일 하나 때문에 실패시키지 않는다).
+ *
+ * 받는 주소는 반드시 Auth에서 읽은 이메일을 넘길 것. owners 문서의 email은
+ * 클라이언트가 쓰는 값이라 남의 주소를 넣으면 그 사람에게 우리 메일이 나간다.
+ * 애플 "이메일 가리기"면 privaterelay 주소인데, Apple Developer에 발신 주소를
+ * 등록하지 않으면 애플이 조용히 버린다(실패로 돌아오지도 않는다).
+ */
+async function sendOwnerMail(
+  to: string,
+  subject: string,
+  html: string,
+  tag: string,
+): Promise<boolean> {
   try {
     await getTransporter().sendMail({
       from: `"포인토" <${gmailEmail.value()}>`,
       to,
       // 점주 답장은 사람이 읽는 주소로. 발신 계정은 알림용이라 아무도 안 본다.
       replyTo: NOTIFY_EMAILS[0],
-      subject: "포인토에 오신 걸 환영해요",
-      html: welcomeHtml(),
+      subject,
+      html,
     });
-    logger.info(`Welcome email sent: owner:${uid}`);
+    logger.info(`Owner mail sent: ${tag}`);
+    return true;
   } catch (error) {
-    logger.error(`Failed to send welcome email (owner:${uid}):`, error);
+    logger.error(`Failed to send owner mail (${tag}):`, error);
+    return false;
+  }
+}
+
+/**
+ * 가입 직후 환영 메일.
+ *
+ * 인사보다 "첫 적립까지 가는 길"이 본론이다. 가입하고 매장만 만든 채 첫 적립
+ * 없이 멈추는 곳이 많아서(12-01 실측: 0건 32%, 셀프 테스트에서 멈춤 41%),
+ * 앱 밖에서 한 번 더 순서를 짚어준다. 직접 연락은 부담스러워도 메일 답장은
+ * 들어오므로, 답장이 우리 쪽으로 오게 Reply-To를 건다.
+ */
+function welcomeHtml(): string {
+  return ownerMailHtml({
+    title: "반가워요, 사장님!",
+    lead:
+      "포인토로 종이 쿠폰 없이 단골을 모을 준비가 됐어요.<br />" +
+      "첫 적립까지는 3단계면 충분해요.",
+    steps: [
+      {
+        title: "매장 만들기",
+        body: "앱 첫 화면 <b>내 매장</b>에서 매장을 만들고, 스탬프 몇 개에 어떤 보상을 줄지 정해요.",
+      },
+      {
+        title: "기기 역할 정하기",
+        body: "카운터에 둘 태블릿이나 남는 폰은 <b>고객용</b>, 사장님 폰은 <b>관리자용</b>으로 열어요.",
+      },
+      {
+        title: "첫 적립 해보기",
+        body: "고객용 화면에 사장님 번호를 넣고, 관리자용 화면에서 적립해 보세요. 한 번 해보면 손님 받을 준비는 끝이에요.",
+      },
+    ],
+    cta: {label: "포인토 둘러보기", href: "https://hellopointo.com"},
+  });
+}
+
+/**
+ * 가입 3일차에 점주가 멈춘 단계. 손님이 3명 이상이면 이미 쓰고 있는 것이라
+ * 보내지 않는다(active). 단계 정의는 scripts/activation-stats.mjs와 같다.
+ */
+type OwnerStage =
+  | {kind: "noStore"}
+  | {kind: "noStamp"; storeName: string}
+  | {kind: "selfTest"; storeName: string}
+  | {kind: "active"};
+
+/** 3일차 안내 메일 — 멈춘 단계마다 다음 한 걸음만 짚어준다. */
+function nudgeMail(stage: OwnerStage): {subject: string; html: string} | null {
+  switch (stage.kind) {
+  case "noStore":
+    return {
+      subject: "매장 하나만 만들면 바로 시작할 수 있어요",
+      html: ownerMailHtml({
+        title: "매장 하나만 만들어 볼까요?",
+        lead:
+          "포인토에 가입하신 지 3일이 지났는데 아직 매장이 없어요.<br />" +
+          "매장 이름과 보상만 정하면 금방 끝나요.",
+        steps: [
+          {
+            title: "매장 만들기",
+            body: "앱 첫 화면 <b>내 매장</b>에서 매장 이름을 적어요.",
+          },
+          {
+            title: "보상 정하기",
+            body: "스탬프 몇 개에 어떤 보상을 줄지 정해요. 나중에 언제든 바꿀 수 있어요.",
+          },
+          {
+            title: "첫 적립 해보기",
+            body: "고객용 화면에 사장님 번호를 넣고, 관리자용 화면에서 적립해 보세요.",
+          },
+        ],
+      }),
+    };
+  case "noStamp": {
+    const name = escapeHtml(stage.storeName);
+    return {
+      subject: `${stage.storeName}, 첫 적립만 남았어요`,
+      html: ownerMailHtml({
+        title: "첫 적립만 해보면 준비 끝이에요",
+        lead:
+          `<b>${name}</b> 매장은 만들어 두셨는데, 아직 적립 기록이 없어요.<br />` +
+          "기기 두 대로 한 번만 해보면 손님 받을 준비가 끝나요.",
+        steps: [
+          {
+            title: "고객용 열기",
+            body: "카운터에 둘 태블릿이나 남는 폰에서 매장을 <b>고객용</b>으로 열어요.",
+          },
+          {
+            title: "관리자용 열기",
+            body: "사장님 폰에서 같은 매장을 <b>관리자용</b>으로 열어요.",
+          },
+          {
+            title: "사장님 번호로 적립",
+            body: "고객용 화면에 사장님 번호를 넣고, 관리자용 화면에서 적립을 눌러 보세요.",
+          },
+        ],
+      }),
+    };
+  }
+  case "selfTest": {
+    const name = escapeHtml(stage.storeName);
+    return {
+      subject: `${stage.storeName}, 이제 손님 차례예요`,
+      html: ownerMailHtml({
+        title: "테스트 적립까지 해보셨네요",
+        lead:
+          `<b>${name}</b> 준비는 다 됐어요.<br />` +
+          "이제 손님 번호로 첫 적립을 받아볼 차례예요.",
+        steps: [
+          {
+            title: "고객용 기기를 카운터에",
+            body: "손님이 계산할 때 바로 보이는 자리에 세워 두세요.",
+          },
+          {
+            title: "계산할 때 한마디",
+            body: "\"번호 남기시면 스탬프 찍어 드려요\" 한마디면 충분해요.",
+          },
+          {
+            title: "처음 일주일만 챙기기",
+            body: "다시 온 손님이 쌓인 스탬프를 보면, 그다음부터는 손님이 먼저 번호를 눌러요.",
+          },
+        ],
+      }),
+    };
+  }
+  case "active":
+    return null;
   }
 }
 
@@ -325,13 +460,108 @@ export const onOwnerCreated = onDocumentCreated(
 
     await sendNotice(`[포인토] 새 점주 가입: ${email}`, html, `owner:${uid}`);
 
-    // 받는 주소는 owners 문서가 아니라 Auth에서 읽는다. 문서 필드는 클라이언트가
-    // 쓰는 값이라 남의 주소를 넣으면 그 사람에게 우리 메일이 나간다.
-    // 애플 "이메일 가리기"면 privaterelay 주소인데, Apple Developer에 발신 주소를
-    // 등록하지 않으면 애플이 조용히 버린다(실패로 돌아오지도 않는다).
+    // 받는 주소는 owners 문서가 아니라 Auth에서 읽은 값(sendOwnerMail 주석 참고).
     if (authEmail) {
-      await sendWelcome(authEmail, uid);
+      await sendOwnerMail(
+        authEmail,
+        "포인토에 오신 걸 환영해요",
+        welcomeHtml(),
+        `welcome owner:${uid}`,
+      );
     }
+  },
+);
+
+// ─── 가입 3일차 안내 메일 ──────────────────────────────────────────────────
+
+/** 점주가 어디서 멈췄는지 본다. 매장이 여럿이면 가장 앞선 단계로 친다. */
+async function ownerStage(storeCodes: string[]): Promise<OwnerStage> {
+  const db = getFirestore();
+  let best: OwnerStage = {kind: "noStore"};
+  const rank = {noStore: 0, noStamp: 1, selfTest: 2, active: 3};
+
+  for (const code of storeCodes) {
+    const store = (await db.doc(`stores/${code}`).get()).data();
+    if (!store || store.lifecycle === "pending_deletion") continue;
+    const storeName = String(store.name || code);
+
+    // 손님 3명만 확인하면 되니 로그를 다 읽지 않는다. 새 매장이라 원래 적기도 하다.
+    const logs = await db
+      .collection("logs")
+      .where("store_code", "==", code)
+      .select("phone_number")
+      .limit(50)
+      .get();
+    const phones = new Set(logs.docs.map((d) => d.data().phone_number)).size;
+
+    const stage: OwnerStage =
+      logs.empty ? {kind: "noStamp", storeName} :
+        phones <= 2 ? {kind: "selfTest", storeName} :
+          {kind: "active"};
+    if (rank[stage.kind] > rank[best.kind]) best = stage;
+  }
+  return best;
+}
+
+/**
+ * 매일 10시. 가입하고 3일이 지난 점주에게, 멈춘 단계에 맞는 안내를 한 번 보낸다.
+ *
+ * 환영 메일은 가입 직후라 아직 아무것도 안 해본 상태에서 읽힌다. 실제로 막히는
+ * 건 그 뒤라서(매장만 만들고 0건 32%, 셀프 테스트에서 멈춤 41%), 3일쯤 지나
+ * "지금 어디까지 왔는지"에 맞춰 다음 한 걸음만 짚는다. 이미 손님 3명 이상이면
+ * 잘 쓰고 있는 것이라 보내지 않는다.
+ *
+ * 창을 3~5일 전 가입으로 이틀 잡아 하루 실행이 빠져도 놓치지 않게 하고,
+ * 중복은 owners.nudgeSentAt으로 막는다. 레거시 이전 계정(legacyUid)은 신규
+ * 가입이 아니라 제외한다.
+ */
+export const nudgeStalledOwners = onSchedule(
+  {schedule: "every day 10:00", timeZone: "Asia/Seoul", region: REGION},
+  async () => {
+    const db = getFirestore();
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const from = new Date(now - 5 * DAY).toISOString();
+    const to = new Date(now - 3 * DAY).toISOString();
+
+    // owners.createdAt은 ISO 문자열이라 문자열 범위 비교로 충분하다.
+    const snap = await db
+      .collection("owners")
+      .where("createdAt", ">=", from)
+      .where("createdAt", "<", to)
+      .get();
+
+    let sent = 0;
+    for (const docSnap of snap.docs) {
+      const uid = docSnap.id;
+      const owner = docSnap.data();
+      if (owner.legacyUid || owner.nudgeSentAt) continue;
+      if (owner.accountStatus === "pending_deletion") continue;
+
+      try {
+        const stage = await ownerStage(owner.storeCodes ?? []);
+        const mail = nudgeMail(stage);
+        if (!mail) continue;
+
+        const email = (await getAuth().getUser(uid)).email;
+        if (!email) continue;
+
+        if (await sendOwnerMail(
+          email, mail.subject, mail.html, `nudge(${stage.kind}) owner:${uid}`,
+        )) {
+          await docSnap.ref.update({
+            nudgeSentAt: new Date().toISOString(),
+            nudgeStage: stage.kind,
+          });
+          sent++;
+        }
+      } catch (e) {
+        logger.error(`nudgeStalledOwners: ${uid} 처리 실패`, e);
+      }
+    }
+    logger.info(
+      `nudgeStalledOwners: 대상 ${snap.size}명 중 ${sent}명에게 발송`,
+    );
   },
 );
 
